@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Поддержка в Telegram
+    url: https://t.me/JopesVPNBot
+    about: Вопросы, подписка и помощь
+  - name: Политика конфиденциальности
+    url: https://arzhelper.tech/legal/privacy
+    about: Обработка данных

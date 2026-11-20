@@ -1,0 +1,55 @@
+name: Bug report
+description: Сообщение об ошибке в приложении
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спасибо за отчёт. Не вставляй ключи, ссылки подписки, токены и IP-серверов.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Шаги воспроизведения
+      placeholder: |
+        1. Открыть ...
+        2. Нажать ...
+        3. Ошибка ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Ожидаемое поведение
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Фактическое поведение
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Диагностика
+      description: Меню → Скопировать диагностику (без секретов)
+      render: text
+  - type: input
+    id: device
+    attributes:
+      label: Устройство и Android
+      placeholder: Samsung SM-G996N, Android 15
+  - type: dropdown
+    id: protocol
+    attributes:
+      label: Протокол / сервер
+      options:
+        - VLESS Reality
+        - XHTTP Reality
+        - XHTTP TLS
+        - Hysteria2
+        - Trojan
+        - Shadowsocks
+        - Мост
+        - Не знаю
