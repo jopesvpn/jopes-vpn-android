@@ -1,0 +1,179 @@
+package com.jopesvpn.network
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.coroutineContext
+
+enum class SpeedPhase { Ping, Download, Upload, Done }
+
+data class SpeedProgress(
+    val phase: SpeedPhase = SpeedPhase.Ping,
+    val fraction: Float = 0f,
+    val pingMs: Int? = null,
+    val downloadMbps: Double = 0.0,
+    val uploadMbps: Double = 0.0,
+)
+
+data class SpeedResult(
+    val pingMs: Int,
+    val downloadMbps: Double,
+    val uploadMbps: Double,
+)
+
+class SpeedTester(private val baseUrl: String = DEFAULT_URL) {
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(false)
+        .build()
+
+    suspend fun measure(onProgress: suspend (SpeedProgress) -> Unit = {}): SpeedResult =
+        withContext(Dispatchers.IO) {
+            val ping = measurePing(onProgress)
+            val download = measureDownload(ping, onProgress)
+            val upload = measureUpload(ping, download, onProgress)
+            onProgress(SpeedProgress(SpeedPhase.Done, 1f, ping, download, upload))
+            SpeedResult(ping, download, upload)
+        }
+
+    private suspend fun measurePing(onProgress: suspend (SpeedProgress) -> Unit): Int {
+        onProgress(SpeedProgress(SpeedPhase.Ping, 0f))
+        val samples = mutableListOf<Long>()
+        repeat(4) { index ->
+            coroutineContext.ensureActive()
+            val started = System.nanoTime()
+            runCatching {
+                val request = Request.Builder().url("$baseUrl/__down?bytes=1").get().build()
+                client.newCall(request).execute().use { it.body?.bytes() }
+            }
+            samples += (System.nanoTime() - started) / 1_000_000L
+            onProgress(SpeedProgress(SpeedPhase.Ping, (index + 1) / 4f, samples.minOrNull()?.toInt()))
+        }
+        return samples.sorted().getOrNull(samples.size / 2)?.toInt()?.coerceAtLeast(1) ?: 0
+    }
+
+    private suspend fun measureDownload(ping: Int, onProgress: suspend (SpeedProgress) -> Unit): Double {
+        val started = System.nanoTime()
+        var total = 0L
+        var windowStart = started
+        var windowBytes = 0L
+        var best = 0.0
+        val buffer = ByteArray(64 * 1024)
+        var done = false
+        while (!done) {
+            coroutineContext.ensureActive()
+            val request = Request.Builder()
+                .url("$baseUrl/__down?bytes=$STREAM_BYTES")
+                .get()
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                val stream = response.body?.byteStream() ?: throw IOException("Пустой ответ")
+                while (true) {
+                    coroutineContext.ensureActive()
+                    val read = stream.read(buffer)
+                    if (read <= 0) break
+                    total += read
+                    windowBytes += read
+                    val now = System.nanoTime()
+                    val phaseElapsed = (now - started) / 1_000_000_000.0
+                    val windowElapsed = (now - windowStart) / 1_000_000_000.0
+                    if (windowElapsed >= SAMPLE_SECONDS) {
+                        val mbps = bitsPerSecond(windowBytes, windowElapsed)
+                        if (mbps > best) best = mbps
+                        windowStart = now
+                        windowBytes = 0L
+                        onProgress(
+                            SpeedProgress(
+                                phase = SpeedPhase.Download,
+                                fraction = (phaseElapsed / DOWNLOAD_SECONDS).toFloat().coerceIn(0f, 1f),
+                                pingMs = ping,
+                                downloadMbps = best,
+                            )
+                        )
+                    }
+                    if (phaseElapsed >= DOWNLOAD_SECONDS) {
+                        done = true
+                        break
+                    }
+                }
+            }
+            if ((System.nanoTime() - started) / 1_000_000_000.0 >= DOWNLOAD_SECONDS) done = true
+        }
+        val elapsed = (System.nanoTime() - started) / 1_000_000_000.0
+        val overall = naiveMbps(total, elapsed)
+        return (if (best > 0) best else overall).coerceAtLeast(0.0)
+    }
+
+    private suspend fun measureUpload(ping: Int, download: Double, onProgress: suspend (SpeedProgress) -> Unit): Double {
+        val started = System.nanoTime()
+        var total = 0L
+        var windowStart = started
+        var windowBytes = 0L
+        var best = 0.0
+        val chunk = ByteArray(CHUNK_BYTES)
+        while (true) {
+            coroutineContext.ensureActive()
+            val request = Request.Builder()
+                .url("$baseUrl/__up")
+                .post(chunk.toRequestBody(OCTET))
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                response.body?.bytes()
+            }
+            val now = System.nanoTime()
+            val sent = CHUNK_BYTES.toLong()
+            total += sent
+            windowBytes += sent
+            val phaseElapsed = (now - started) / 1_000_000_000.0
+            val windowElapsed = (now - windowStart) / 1_000_000_000.0
+            if (windowElapsed >= SAMPLE_SECONDS) {
+                val mbps = bitsPerSecond(windowBytes, windowElapsed)
+                if (mbps > best) best = mbps
+                windowStart = now
+                windowBytes = 0L
+                onProgress(
+                    SpeedProgress(
+                        phase = SpeedPhase.Upload,
+                        fraction = (phaseElapsed / UPLOAD_SECONDS).toFloat().coerceIn(0f, 1f),
+                        pingMs = ping,
+                        downloadMbps = download,
+                        uploadMbps = best,
+                    )
+                )
+            }
+            if (phaseElapsed >= UPLOAD_SECONDS) break
+        }
+        val elapsed = (System.nanoTime() - started) / 1_000_000_000.0
+        if (elapsed < MIN_ELAPSED) return 0.0
+        val overall = naiveMbps(total, elapsed)
+        return (if (best > 0) best else overall).coerceAtLeast(0.0)
+    }
+
+    private fun bitsPerSecond(bytes: Long, seconds: Double): Double {
+        if (seconds <= 0.0) return 0.0
+        return bytes * 8.0 / 1_000_000.0 / seconds
+    }
+
+    private fun naiveMbps(bytes: Long, seconds: Double): Double = bitsPerSecond(bytes, seconds.coerceAtLeast(MIN_ELAPSED))
+
+    private companion object {
+        const val DEFAULT_URL = "https://speed.cloudflare.com"
+        const val STREAM_BYTES = 50_000_000
+        const val CHUNK_BYTES = 512 * 1024
+        const val DOWNLOAD_SECONDS = 8.0
+        const val UPLOAD_SECONDS = 6.0
+        const val SAMPLE_SECONDS = 0.25
+        const val MIN_ELAPSED = 0.05
+        val OCTET = "application/octet-stream".toMediaType()
+    }
+}
