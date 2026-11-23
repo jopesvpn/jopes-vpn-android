@@ -1,0 +1,348 @@
+package com.jopesvpn.vpn
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.VpnService
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.widget.RemoteViews
+import com.jopesvpn.vpn.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import java.io.File
+import java.util.Locale
+
+class JopesVpnService : VpnService() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var tun: ParcelFileDescriptor? = null
+    private val core = XrayCore()
+    private var running = false
+    private var connectJob: Job? = null
+    private var statsJob: Job? = null
+    private var previousStats: Stats? = null
+    private var previousSampleNanos = 0L
+    private var connectedAt = 0L
+    private var activeServerName = ""
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_START -> {
+                val outbound = intent.getStringExtra(EXTRA_OUTBOUND)
+                if (outbound.isNullOrBlank()) {
+                    stopVpn()
+                    return START_NOT_STICKY
+                }
+                val serverName = intent.getStringExtra(EXTRA_SERVER_NAME).orEmpty()
+                val dns = intent.getStringExtra(EXTRA_DNS).orEmpty()
+                val splitTunnel = intent.getBooleanExtra(EXTRA_SPLIT_TUNNEL, false)
+                activeServerName = serverName
+                startForegroundCompat(serverName)
+                connectJob?.cancel()
+                connectJob = scope.launch { connect(outbound, serverName, dns, splitTunnel) }
+            }
+            ACTION_STOP -> {
+                connectJob?.cancel()
+                connectJob = null
+                stopVpn()
+            }
+        }
+        return START_STICKY
+    }
+
+    @Synchronized
+    private fun connect(outboundJson: String, serverName: String, dns: String, splitTunnel: Boolean) {
+        if (running) return
+        try {
+            val outbound = Json.parseToJsonElement(outboundJson) as JsonObject
+            val dnsServers = dns.split(',').map(String::trim).filter(String::isNotBlank)
+                .ifEmpty { DEFAULT_DNS }
+            val config = XrayConfig.build(outbound, SOCKS_PORT, dns = dnsServers)
+
+            val builder = Builder()
+                .setSession("Jopes VPN")
+                .setMtu(MTU)
+                .addAddress("198.18.0.1", 30)
+                .addDnsServer("1.1.1.1")
+                .addDnsServer("1.0.0.1")
+            if (splitTunnel) {
+                SplitTunnel.publicIpv4Routes().forEach { (network, prefix) ->
+                    builder.addRoute(network, prefix)
+                }
+            } else {
+                builder.addRoute("0.0.0.0", 0)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                builder.setMetered(false)
+            }
+            runCatching { builder.addDisallowedApplication(packageName) }
+            dnsServers.forEach { runCatching { builder.addDnsServer(it) } }
+
+            val fd = builder.establish() ?: throw IllegalStateException("VPN permission denied")
+            tun = fd
+
+            core.initEnv(applicationInfo.nativeLibraryDir)
+            core.start(config)
+            val configFile = File(cacheDir, "hev-socks5-tunnel.yml")
+            configFile.writeText(HevConfig.build(SOCKS_PORT))
+            if (!HevTunnel.TProxyStartService(configFile.absolutePath, fd.fd)) {
+                throw IllegalStateException("hev-socks5-tunnel failed to start")
+            }
+            running = true
+            connectedAt = System.currentTimeMillis()
+            previousStats = null
+            previousSampleNanos = System.nanoTime()
+            activeServerName = serverName
+            _state.value = VpnState(
+                active = true,
+                serverName = serverName,
+                connectedAt = connectedAt,
+            )
+            notifyNow()
+            startStatsPolling()
+        } catch (error: Throwable) {
+            if (error is kotlinx.coroutines.CancellationException) return
+            android.util.Log.e(TAG, "VPN start failed", error)
+            val message = error.message ?: error.javaClass.simpleName
+            _state.value = VpnState(active = false, serverName = null, error = message)
+            stopVpn(keepError = true)
+        }
+    }
+
+    private fun startStatsPolling() {
+        statsJob?.cancel()
+        statsJob = scope.launch {
+            while (running) {
+                val array = runCatching { HevTunnel.TProxyGetStats() }.getOrNull()
+                if (array != null && array.size >= 4) {
+                    val now = System.nanoTime()
+                    val current = Stats(upBytes = array[1], downBytes = array[3])
+                    val previous = previousStats
+                    val elapsed = (now - previousSampleNanos).coerceAtLeast(1L) / 1_000_000_000.0
+                    val downMbps = if (previous != null) {
+                        ((current.downBytes - previous.downBytes).coerceAtLeast(0L) * 8.0 / 1_000_000.0) / elapsed
+                    } else 0.0
+                    val upMbps = if (previous != null) {
+                        ((current.upBytes - previous.upBytes).coerceAtLeast(0L) * 8.0 / 1_000_000.0) / elapsed
+                    } else 0.0
+                    previousStats = current
+                    previousSampleNanos = now
+                    _state.value = _state.value.copy(
+                        upBytes = current.upBytes,
+                        downBytes = current.downBytes,
+                        downMbps = downMbps,
+                        upMbps = upMbps,
+                    )
+                }
+                notifyNow()
+                delay(STATS_INTERVAL_MS)
+            }
+        }
+    }
+
+    private fun notifyNow() {
+        val state = _state.value
+        val manager = getSystemService(NotificationManager::class.java)
+        runCatching {
+            manager.notify(NOTIFICATION_ID, buildNotification(state))
+        }
+    }
+
+    @Synchronized
+    private fun stopVpn(keepError: Boolean = false) {
+        statsJob?.cancel()
+        statsJob = null
+        if (running) {
+            runCatching { HevTunnel.TProxyStopService() }
+        }
+        core.stop()
+        runCatching { tun?.close() }
+        tun = null
+        running = false
+        connectedAt = 0L
+        if (!keepError) {
+            _state.value = VpnState(active = false, serverName = null)
+        }
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        stopSelf()
+    }
+
+    override fun onRevoke() {
+        connectJob?.cancel()
+        stopVpn()
+        super.onRevoke()
+    }
+
+    override fun onDestroy() {
+        stopVpn()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun startForegroundCompat(serverName: String) {
+        val notification = buildNotification(_state.value.copy(serverName = serverName))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun buildNotification(state: VpnState): Notification {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "Jopes VPN", NotificationManager.IMPORTANCE_LOW).apply {
+                setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+        )
+        val open = packageManager.getLaunchIntentForPackage(packageName)
+        val contentPending = open?.let {
+            PendingIntent.getActivity(
+                this,
+                0,
+                it,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        }
+        val stopIntent = Intent(this, JopesVpnService::class.java).setAction(ACTION_STOP)
+        val stopPending = PendingIntent.getService(
+            this,
+            1,
+            stopIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+        val views = RemoteViews(packageName, R.layout.notification_vpn_big)
+        val stopViews = RemoteViews(packageName, R.layout.notification_vpn_small)
+
+        val elapsedSeconds = if (state.active && connectedAt > 0L) {
+            ((System.currentTimeMillis() - connectedAt) / 1000L).coerceAtLeast(0L)
+        } else 0L
+        val timerText = formatTimer(elapsedSeconds)
+        val serverText = if (!state.active) "Подключение…" else state.serverName.orEmpty().ifBlank { "Подключено" }
+        val downText = String.format(Locale.US, "%.1f Мбит/с", state.downMbps)
+        val upText = String.format(Locale.US, "%.1f Мбит/с", state.upMbps)
+        val trafficText = "За сессию: ↓ ${formatBytes(state.downBytes)} · ↑ ${formatBytes(state.upBytes)}"
+
+        views.setTextViewText(R.id.notif_title, "Jopes VPN")
+        views.setTextViewText(R.id.notif_timer, timerText)
+        views.setTextViewText(R.id.notif_server, serverText)
+        views.setTextViewText(R.id.notif_down, downText)
+        views.setTextViewText(R.id.notif_up, upText)
+        views.setTextViewText(R.id.notif_traffic, trafficText)
+
+        stopViews.setTextViewText(R.id.notif_title, "Jopes VPN")
+        stopViews.setTextViewText(R.id.notif_subtitle, "$serverText · $timerText")
+
+        val builder = Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setContentTitle("Jopes VPN")
+            .setContentText(serverText)
+            .setContentIntent(contentPending)
+            .addAction(
+                Notification.Action.Builder(
+                    null,
+                    "Отключить",
+                    stopPending,
+                ).build()
+            )
+            .setStyle(Notification.DecoratedCustomViewStyle())
+            .setCustomContentView(stopViews)
+            .setCustomBigContentView(views)
+        return builder.build()
+    }
+
+    private fun formatTimer(totalSeconds: Long): String {
+        val hours = totalSeconds / 3600
+        val minutes = (totalSeconds % 3600) / 60
+        val seconds = totalSeconds % 60
+        return String.format(Locale.US, "%02d:%02d:%02d", hours, minutes, seconds)
+    }
+
+    private fun formatBytes(bytes: Long): String {
+        if (bytes < 1024) return "$bytes Б"
+        val kb = bytes / 1024.0
+        if (kb < 1024) return String.format(Locale.US, "%.1f КБ", kb)
+        val mb = kb / 1024.0
+        if (mb < 1024) return String.format(Locale.US, "%.1f МБ", mb)
+        return String.format(Locale.US, "%.2f ГБ", mb / 1024.0)
+    }
+
+    private data class Stats(val upBytes: Long = 0, val downBytes: Long = 0)
+
+    data class VpnState(
+        val active: Boolean = false,
+        val serverName: String? = null,
+        val error: String? = null,
+        val upBytes: Long = 0,
+        val downBytes: Long = 0,
+        val downMbps: Double = 0.0,
+        val upMbps: Double = 0.0,
+        val connectedAt: Long = 0L,
+    )
+
+    companion object {
+        private val _state = MutableStateFlow(VpnState())
+        val state: StateFlow<VpnState> = _state.asStateFlow()
+
+        const val ACTION_START = "com.jopesvpn.vpn.action.START"
+        const val ACTION_STOP = "com.jopesvpn.vpn.action.STOP"
+        const val EXTRA_OUTBOUND = "outbound"
+        const val EXTRA_SERVER_NAME = "server_name"
+        const val EXTRA_DNS = "dns"
+        const val EXTRA_SPLIT_TUNNEL = "split_tunnel"
+        const val SOCKS_PORT = 10808
+        private const val MTU = 1420
+        private const val STATS_INTERVAL_MS = 1000L
+        private const val CHANNEL_ID = "jopes_vpn"
+        private const val NOTIFICATION_ID = 1001
+        private const val TAG = "JopesVpnService"
+        private val DEFAULT_DNS = listOf("1.1.1.1", "1.0.0.1")
+
+        fun start(
+            context: Context,
+            outbound: String,
+            serverName: String,
+            dns: String = "",
+            splitTunnel: Boolean = false,
+        ) {
+            _state.value = VpnState(active = false, serverName = serverName)
+            val intent = Intent(context, JopesVpnService::class.java)
+                .setAction(ACTION_START)
+                .putExtra(EXTRA_OUTBOUND, outbound)
+                .putExtra(EXTRA_SERVER_NAME, serverName)
+                .putExtra(EXTRA_DNS, dns)
+                .putExtra(EXTRA_SPLIT_TUNNEL, splitTunnel)
+            context.startForegroundService(intent)
+        }
+
+        fun stop(context: Context) {
+            val intent = Intent(context, JopesVpnService::class.java).setAction(ACTION_STOP)
+            context.startService(intent)
+        }
+    }
+}

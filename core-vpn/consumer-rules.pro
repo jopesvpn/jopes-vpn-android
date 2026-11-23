@@ -1,0 +1,4 @@
+-keep class libv2ray.** { *; }
+-keep class go.** { *; }
+-keep class com.jopesvpn.vpn.HevTunnel { *; }
+-dontwarn libv2ray.**
