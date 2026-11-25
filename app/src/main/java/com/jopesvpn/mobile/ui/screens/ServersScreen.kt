@@ -1,0 +1,372 @@
+package com.jopesvpn.mobile.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.jopesvpn.mobile.ui.AppUiState
+import com.jopesvpn.mobile.ui.components.ServerSkeletonList
+import com.jopesvpn.mobile.ui.theme.GlassState
+import com.jopesvpn.mobile.ui.theme.JopesColors
+import com.jopesvpn.mobile.ui.theme.TabularNumbers
+import com.jopesvpn.subscription.ServerFilter
+import com.jopesvpn.subscription.ServerProfile
+import com.jopesvpn.subscription.country
+import com.jopesvpn.subscription.flagEmoji
+import com.jopesvpn.subscription.protocolLabel
+
+private val filters = listOf("Все", "Быстрые", "Швеция", "Россия")
+
+@Composable
+fun ServersScreen(
+    state: AppUiState,
+    glass: GlassState,
+    onSelect: (Int) -> Unit,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf("Все") }
+    val indexed = remember(state.servers) {
+        state.servers.withIndex().map { it.index to it.value }
+    }
+    val filtered = remember(state.servers, query, filter, state.pings) {
+        val searched = ServerFilter(state.servers).search(query)
+        val pool = searched.mapIndexed { searchIndex, server ->
+            val original = indexed.firstOrNull { it.second == server }?.first ?: searchIndex
+            original to server
+        }
+        when (filter) {
+            "Быстрые" -> pool
+                .filter { (_, server) ->
+                    val ping = state.pings[server.name]
+                    ping != null && ping <= 150
+                }
+                .sortedBy { (_, server) -> state.pings[server.name] ?: Int.MAX_VALUE }
+            "Швеция", "Россия" -> pool.filter { (_, server) ->
+                server.name.contains(filter, ignoreCase = true) || server.country() == filter
+            }
+            else -> pool
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(JopesColors.Background)
+            .statusBarsPadding()
+            .padding(horizontal = 20.dp),
+    ) {
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = "Выбор сервера",
+            style = MaterialTheme.typography.headlineMedium,
+            color = JopesColors.TextPrimary,
+        )
+        Spacer(Modifier.height(14.dp))
+        SearchField(value = query, onValueChange = { query = it })
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            filters.forEach { item ->
+                FilterChip(
+                    label = item,
+                    selected = filter == item,
+                    onClick = { filter = item },
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+
+        val error = state.error
+        when {
+            state.loading && state.servers.isEmpty() -> ServerSkeletonList()
+            state.servers.isEmpty() -> EmptyState(
+                text = error ?: "Серверов пока нет",
+                onRetry = onRefresh,
+            )
+            filtered.isEmpty() -> EmptyState(text = "Ничего не найдено", onRetry = null)
+            else -> LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 112.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                itemsIndexed(
+                    items = filtered,
+                    key = { _, pair -> "${pair.second.name}|${pair.second.address}|${pair.second.port}" },
+                    contentType = { _, pair -> pair.second.protocol },
+                ) { index, pair ->
+                    val (originalIndex, server) = pair
+                    ServerCard(
+                        server = server,
+                        selected = originalIndex == state.selectedServer,
+                        ping = state.pings[server.name],
+                        index = index,
+                        onClick = { onSelect(originalIndex) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchField(value: String, onValueChange: (String) -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(shape)
+            .background(Color(0xFF141416))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), shape)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = null,
+            tint = JopesColors.TextSecondary,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.size(10.dp))
+        Box(modifier = Modifier.weight(1f)) {
+            if (value.isEmpty()) {
+                Text(
+                    text = "Поиск страны или города",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = JopesColors.TextSecondary,
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = JopesColors.TextPrimary),
+                cursorBrush = SolidColor(JopesColors.AccentStart),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (value.isNotEmpty()) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = "Очистить",
+                tint = JopesColors.TextSecondary,
+                modifier = Modifier
+                    .size(20.dp)
+                    .clickable { onValueChange("") },
+            )
+        }
+    }
+}
+
+@Composable
+private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    Box(
+        modifier = Modifier
+            .height(38.dp)
+            .testTag("filter:$label")
+            .clip(shape)
+            .background(if (selected) JopesColors.AccentDeepGradient else SolidColor(Color(0xFF1A1A1F)))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = if (selected) Color.White else JopesColors.TextPrimary,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun ServerCard(
+    server: ServerProfile,
+    selected: Boolean,
+    ping: Int?,
+    index: Int,
+    onClick: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (selected) Color(0xFF1F1712) else JopesColors.Surface)
+            .then(
+                if (selected) Modifier.border(1.dp, JopesColors.AccentStart.copy(alpha = 0.45f), shape)
+                else Modifier.border(1.dp, JopesColors.Outline, shape)
+            )
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF222227)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(server.flagEmoji(), fontSize = 20.sp)
+        }
+        Spacer(Modifier.size(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = cardTitle(server, index),
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = JopesColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = cardSubtitle(server, ping),
+                style = TabularNumbers.merge(MaterialTheme.typography.bodySmall.copy(color = JopesColors.TextSecondary)),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.size(8.dp))
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color.White),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "Выбран",
+                        tint = Color(0xFF111113),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            } else {
+                when {
+                    ping == null -> Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(JopesColors.Outline)
+                    )
+                    ping <= 80 -> PingDot(JopesColors.Success)
+                    ping <= 180 -> PingDot(JopesColors.Warning)
+                    else -> PingDot(JopesColors.Error)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PingDot(color: Color) {
+    Box(
+        modifier = Modifier
+            .size(10.dp)
+            .clip(CircleShape)
+            .background(color)
+    )
+}
+
+private fun cardTitle(server: ServerProfile, index: Int): String {
+    val base = server.country()
+    val suffix = if (index == 0) " #1" else ""
+    return base + suffix
+}
+
+private fun cardSubtitle(server: ServerProfile, ping: Int?): String {
+    val protocol = server.protocolLabel()
+    return if (ping != null) "$protocol · $ping мс" else protocol
+}
+
+@Composable
+private fun EmptyState(text: String, onRetry: (() -> Unit)?) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = JopesColors.TextSecondary,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        if (onRetry != null) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "Повторить",
+                style = MaterialTheme.typography.labelLarge,
+                color = JopesColors.AccentStart,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onRetry)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
+    }
+}

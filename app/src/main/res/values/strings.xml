@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Jopes VPN</string>
+    <string name="login_title">Вход в Jopes VPN</string>
+    <string name="login_hint">Ключ из сообщения бота</string>
+    <string name="login_action">Войти</string>
+    <string name="login_error">Ключ неполный или устарел. Получи новый в боте.</string>
+    <string name="home_title">Jopes VPN</string>
+    <string name="home_connect">Подключить</string>
+    <string name="home_disconnect">Отключить</string>
+    <string name="home_status_disconnected">Не подключено</string>
+</resources>

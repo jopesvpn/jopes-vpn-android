@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_ink">#000000</color>
+    <color name="brand_surface">#111113</color>
+    <color name="brand_surface_raised">#1A1A1F</color>
+    <color name="brand_text">#FFFFFF</color>
+    <color name="brand_muted">#8E8E93</color>
+    <color name="brand_line">#26262B</color>
+    <color name="brand_accent">#FF6B00</color>
+    <color name="brand_accent_ink">#1A0700</color>
+</resources>
