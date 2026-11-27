@@ -119,7 +119,7 @@ class JopesVpnService : VpnService() {
             android.util.Log.e(TAG, "VPN start failed", error)
             val message = error.message ?: error.javaClass.simpleName
             _state.value = VpnState(active = false, serverName = null, error = message)
-            stopVpn(keepError = true)
+            teardown(keepError = true)
         }
     }
 
@@ -162,8 +162,17 @@ class JopesVpnService : VpnService() {
         }
     }
 
-    @Synchronized
     private fun stopVpn(keepError: Boolean = false) {
+        if (!keepError) {
+            _state.value = VpnState(active = false, serverName = null)
+        }
+        scope.launch {
+            teardown(keepError)
+        }
+    }
+
+    @Synchronized
+    private fun teardown(keepError: Boolean) {
         statsJob?.cancel()
         statsJob = null
         if (running) {
@@ -174,21 +183,19 @@ class JopesVpnService : VpnService() {
         tun = null
         running = false
         connectedAt = 0L
-        if (!keepError) {
-            _state.value = VpnState(active = false, serverName = null)
-        }
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         stopSelf()
     }
 
     override fun onRevoke() {
         connectJob?.cancel()
-        stopVpn()
+        _state.value = VpnState(active = false, serverName = null)
+        teardown(keepError = false)
         super.onRevoke()
     }
 
     override fun onDestroy() {
-        stopVpn()
+        teardown(keepError = false)
         scope.cancel()
         super.onDestroy()
     }
@@ -341,6 +348,7 @@ class JopesVpnService : VpnService() {
         }
 
         fun stop(context: Context) {
+            _state.value = VpnState(active = false, serverName = null)
             val intent = Intent(context, JopesVpnService::class.java).setAction(ACTION_STOP)
             context.startService(intent)
         }
