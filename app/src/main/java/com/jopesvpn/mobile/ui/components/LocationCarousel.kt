@@ -41,7 +41,6 @@ import com.jopesvpn.mobile.ui.theme.JopesColors
 import com.jopesvpn.mobile.ui.theme.TabularNumbers
 import com.jopesvpn.subscription.ServerProfile
 import com.jopesvpn.subscription.country
-import com.jopesvpn.subscription.flagEmoji
 import com.jopesvpn.subscription.protocolLabel
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -143,14 +142,14 @@ private fun LocationCard(
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(if (active) Color(0x33FFFFFF) else JopesColors.Outline)
-                    .padding(8.dp),
-            ) {
-                Text(server.flagEmoji(), fontSize = 20.sp)
-            }
+            ServerFlag(
+                server = server,
+                size = 38.dp,
+                modifier = Modifier.background(
+                    if (active) Color(0x33FFFFFF) else Color.Transparent,
+                    CircleShape,
+                ),
+            )
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(

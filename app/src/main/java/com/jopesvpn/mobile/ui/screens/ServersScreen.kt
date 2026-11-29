@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jopesvpn.mobile.ui.AppUiState
+import com.jopesvpn.mobile.ui.components.ServerFlag
 import com.jopesvpn.mobile.ui.components.ServerSkeletonList
 import com.jopesvpn.mobile.ui.theme.GlassState
 import com.jopesvpn.mobile.ui.theme.JopesColors
@@ -56,7 +57,6 @@ import com.jopesvpn.mobile.ui.theme.TabularNumbers
 import com.jopesvpn.subscription.ServerFilter
 import com.jopesvpn.subscription.ServerProfile
 import com.jopesvpn.subscription.country
-import com.jopesvpn.subscription.flagEmoji
 import com.jopesvpn.subscription.protocolLabel
 
 private val filters = listOf("Все", "Быстрые", "Швеция", "Россия")
@@ -257,15 +257,10 @@ private fun ServerCard(
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(42.dp)
-                .clip(CircleShape)
-                .background(Color(0xFF222227)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(server.flagEmoji(), fontSize = 20.sp)
-        }
+        ServerFlag(
+            server = server,
+            size = 42.dp,
+        )
         Spacer(Modifier.size(12.dp))
         Column(Modifier.weight(1f)) {
             Text(

@@ -25,7 +25,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -230,10 +229,9 @@ private fun AccountCard(state: AppUiState, glass: GlassState, onClick: () -> Uni
                     .background(Color(0xFF2AABEE)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Send,
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(com.jopesvpn.mobile.R.drawable.ic_telegram),
                     contentDescription = null,
-                    tint = Color.White,
                     modifier = Modifier.size(22.dp),
                 )
             }

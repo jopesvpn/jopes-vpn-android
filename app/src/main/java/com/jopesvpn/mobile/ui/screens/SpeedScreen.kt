@@ -47,11 +47,11 @@ import androidx.compose.ui.unit.sp
 import com.jopesvpn.mobile.ui.AppUiState
 import com.jopesvpn.mobile.ui.SpeedUiState
 import com.jopesvpn.mobile.ui.formatSpeed
+import com.jopesvpn.mobile.ui.components.ServerFlag
 import com.jopesvpn.mobile.ui.theme.JopesColors
 import com.jopesvpn.mobile.ui.theme.TabularNumbers
 import com.jopesvpn.network.SpeedPhase
 import com.jopesvpn.subscription.country
-import com.jopesvpn.subscription.flagEmoji
 import com.jopesvpn.subscription.protocolLabel
 
 @Composable
@@ -123,15 +123,7 @@ fun SpeedScreen(
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(JopesColors.SurfaceRaised),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(selected.flagEmoji())
-                }
+                ServerFlag(server = selected, size = 40.dp)
                 Spacer(Modifier.size(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(

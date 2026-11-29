@@ -87,3 +87,22 @@ class ServerFilter(private val servers: List<ServerProfile>) {
         }
     }
 }
+
+fun ServerProfile.countryCode(): String? {
+    val codePoints = name.codePoints().toArray()
+    if (codePoints.size >= 2 && codePoints[0] in 0x1F1E6..0x1F1FF && codePoints[1] in 0x1F1E6..0x1F1FF) {
+        val first = codePoints[0] - 0x1F1E6 + 'A'.code
+        val second = codePoints[1] - 0x1F1E6 + 'A'.code
+        return "${first.toChar()}${second.toChar()}"
+    }
+    val lower = country().lowercase()
+    return when {
+        lower.contains("швец") || lower.contains("swed") -> "SE"
+        lower.contains("росс") || lower.contains("russ") -> "RU"
+        lower.contains("герм") || lower.contains("germ") -> "DE"
+        lower.contains("нидер") || lower.contains("nether") -> "NL"
+        lower.contains("финл") || lower.contains("finl") -> "FI"
+        lower.contains("великобрит") || lower.contains("london") || lower.contains("британ") -> "GB"
+        else -> null
+    }
+}
