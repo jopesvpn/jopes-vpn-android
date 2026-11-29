@@ -30,6 +30,8 @@ object JopesColors {
     val AccentDeepGradient = Brush.linearGradient(listOf(AccentDeepStart, AccentDeepEnd))
     val ButtonGradient = Brush.linearGradient(listOf(AccentStart, AccentDeepEnd))
     val AccentInk = Color(0xFF1A0700)
+    val AccentGlow = Color(0xFFFF8A1F)
+    val BackgroundGlow = Color(0xFF2A1406)
 }
 
 private val JopesDarkColors = darkColorScheme(

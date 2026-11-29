@@ -29,6 +29,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
@@ -85,7 +87,24 @@ fun HomeScreen(
         ?: state.username?.takeIf { it.isNotBlank() }?.let { "@$it" }
         ?: "Аккаунт"
 
-    Box(modifier = modifier.fillMaxSize().background(JopesColors.Background)) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(JopesColors.Background)
+            .drawBehind {
+                drawRect(
+                    brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                        colors = listOf(
+                            JopesColors.AccentStart.copy(alpha = 0.12f),
+                            JopesColors.BackgroundGlow.copy(alpha = 0.08f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(size.width / 2f, size.height * 0.34f),
+                        radius = size.width * 0.9f,
+                    )
+                )
+            },
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
