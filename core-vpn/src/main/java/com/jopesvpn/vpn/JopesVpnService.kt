@@ -38,6 +38,11 @@ class JopesVpnService : VpnService() {
     private var previousSampleNanos = 0L
     private var connectedAt = 0L
     private var activeServerName = ""
+    @Volatile
+    private var stopping = false
+    private val cleanupLock = Any()
+    @Volatile
+    private var cleaned = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -50,12 +55,15 @@ class JopesVpnService : VpnService() {
                 val serverName = intent.getStringExtra(EXTRA_SERVER_NAME).orEmpty()
                 val dns = intent.getStringExtra(EXTRA_DNS).orEmpty()
                 val splitTunnel = intent.getBooleanExtra(EXTRA_SPLIT_TUNNEL, false)
+                stopping = false
+                cleaned = false
                 activeServerName = serverName
                 startForegroundCompat(serverName)
                 connectJob?.cancel()
                 connectJob = scope.launch { connect(outbound, serverName, dns, splitTunnel) }
             }
             ACTION_STOP -> {
+                stopping = true
                 connectJob?.cancel()
                 connectJob = null
                 stopVpn()
@@ -64,9 +72,8 @@ class JopesVpnService : VpnService() {
         return START_STICKY
     }
 
-    @Synchronized
     private fun connect(outboundJson: String, serverName: String, dns: String, splitTunnel: Boolean) {
-        if (running) return
+        if (running || stopping) return
         try {
             val outbound = Json.parseToJsonElement(outboundJson) as JsonObject
             val dnsServers = dns.split(',').map(String::trim).filter(String::isNotBlank)
@@ -93,6 +100,10 @@ class JopesVpnService : VpnService() {
             dnsServers.forEach { runCatching { builder.addDnsServer(it) } }
 
             val fd = builder.establish() ?: throw IllegalStateException("VPN permission denied")
+            if (stopping) {
+                runCatching { fd.close() }
+                return
+            }
             tun = fd
 
             core.initEnv(applicationInfo.nativeLibraryDir)
@@ -101,6 +112,10 @@ class JopesVpnService : VpnService() {
             configFile.writeText(HevConfig.build(SOCKS_PORT))
             if (!HevTunnel.TProxyStartService(configFile.absolutePath, fd.fd)) {
                 throw IllegalStateException("hev-socks5-tunnel failed to start")
+            }
+            if (stopping) {
+                teardown(keepError = false)
+                return
             }
             running = true
             connectedAt = System.currentTimeMillis()
@@ -163,31 +178,42 @@ class JopesVpnService : VpnService() {
     }
 
     private fun stopVpn(keepError: Boolean = false) {
+        stopping = true
         if (!keepError) {
             _state.value = VpnState(active = false, serverName = null)
         }
-        scope.launch {
-            teardown(keepError)
-        }
+        teardown(keepError)
     }
 
-    @Synchronized
     private fun teardown(keepError: Boolean) {
-        statsJob?.cancel()
-        statsJob = null
-        if (running) {
-            runCatching { HevTunnel.TProxyStopService() }
+        val fd: ParcelFileDescriptor?
+        val shouldStopNative: Boolean
+        synchronized(cleanupLock) {
+            if (cleaned) return
+            cleaned = true
+            statsJob?.cancel()
+            statsJob = null
+            shouldStopNative = running
+            running = false
+            connectedAt = 0L
+            fd = tun
+            tun = null
         }
-        core.stop()
-        runCatching { tun?.close() }
-        tun = null
-        running = false
-        connectedAt = 0L
+        runCatching { fd?.close() }
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         stopSelf()
+        if (shouldStopNative) {
+            Thread({
+                runCatching { HevTunnel.TProxyStopService() }
+                core.stop()
+            }, "jopes-vpn-teardown").start()
+        } else {
+            core.stop()
+        }
     }
 
     override fun onRevoke() {
+        stopping = true
         connectJob?.cancel()
         _state.value = VpnState(active = false, serverName = null)
         teardown(keepError = false)
@@ -195,6 +221,7 @@ class JopesVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        stopping = true
         teardown(keepError = false)
         scope.cancel()
         super.onDestroy()
@@ -350,7 +377,8 @@ class JopesVpnService : VpnService() {
         fun stop(context: Context) {
             _state.value = VpnState(active = false, serverName = null)
             val intent = Intent(context, JopesVpnService::class.java).setAction(ACTION_STOP)
-            context.startService(intent)
+            runCatching { context.startService(intent) }
+                .onFailure { context.stopService(Intent(context, JopesVpnService::class.java)) }
         }
     }
 }

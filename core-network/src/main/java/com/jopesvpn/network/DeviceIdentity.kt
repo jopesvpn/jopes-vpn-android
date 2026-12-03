@@ -29,8 +29,8 @@ class DeviceIdentity(context: Context) {
     }
 
     private fun appVersion(context: Context): String = runCatching {
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.0"
-    }.getOrDefault("1.0.0")
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0.0.0"
+    }.getOrDefault("0.0.0")
 
     private companion object {
         const val KEY_HWID = "hwid"

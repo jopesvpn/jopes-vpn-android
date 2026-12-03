@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
@@ -80,18 +79,22 @@ fun ServersScreen(
             val original = indexed.firstOrNull { it.second == server }?.first ?: searchIndex
             original to server
         }
-        when (filter) {
-            "Быстрые" -> pool
-                .filter { (_, server) ->
-                    val ping = state.pings[server.name]
-                    ping != null && ping <= 150
-                }
-                .sortedBy { (_, server) -> state.pings[server.name] ?: Int.MAX_VALUE }
+        val selected = when (filter) {
+            "Быстрые" -> pool.filter { (_, server) ->
+                val ping = state.pings[server.name]
+                ping != null && ping <= 150
+            }
             "Швеция", "Россия" -> pool.filter { (_, server) ->
                 server.name.contains(filter, ignoreCase = true) || server.country() == filter
             }
             else -> pool
         }
+        selected.sortedWith(
+            compareBy<Pair<Int, ServerProfile>>(
+                { (_, server) -> !isGreenPing(state.pings[server.name]) },
+                { (_, server) -> state.pings[server.name] ?: Int.MAX_VALUE },
+            )
+        )
     }
 
     Column(
@@ -286,47 +289,26 @@ private fun ServerCard(
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
-            if (selected) {
+            val green = isGreenPing(ping)
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(if (green) JopesColors.Success.copy(alpha = 0.16f) else JopesColors.Error.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) {
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(11.dp)
                         .clip(CircleShape)
-                        .background(Color.White),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = "Выбран",
-                        tint = Color(0xFF111113),
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            } else {
-                when {
-                    ping == null -> Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(JopesColors.Outline)
-                    )
-                    ping <= 80 -> PingDot(JopesColors.Success)
-                    ping <= 180 -> PingDot(JopesColors.Warning)
-                    else -> PingDot(JopesColors.Error)
-                }
+                        .background(if (green) JopesColors.Success else JopesColors.Error),
+                )
             }
         }
     }
 }
 
-@Composable
-private fun PingDot(color: Color) {
-    Box(
-        modifier = Modifier
-            .size(10.dp)
-            .clip(CircleShape)
-            .background(color)
-    )
-}
+private fun isGreenPing(ping: Int?): Boolean = ping != null && ping <= 150
 
 private fun cardTitle(server: ServerProfile, index: Int): String {
     val base = server.country()

@@ -17,7 +17,20 @@ object XrayConfig {
         socksListen: String = "127.0.0.1",
         dns: List<String> = listOf("1.1.1.1", "1.0.0.1"),
     ): String {
-        val proxyOutbound = JsonObject(outbound + ("tag" to JsonPrimitive("proxy")))
+        val stream = (outbound["streamSettings"] as? JsonObject) ?: JsonObject(emptyMap())
+        val tunedStream = JsonObject(
+            stream + ("sockopt" to buildJsonObject {
+                put("tcpFastOpen", true)
+                put("tcpNoDelay", true)
+                put("tcpKeepAlive", true)
+            })
+        )
+        val proxyOutbound = JsonObject(
+            outbound + mapOf(
+                "tag" to JsonPrimitive("proxy"),
+                "streamSettings" to tunedStream,
+            )
+        )
         val config = buildJsonObject {
             put("log", buildJsonObject { put("loglevel", "error") })
             putJsonObject("dns") {
