@@ -45,6 +45,18 @@ fun ServerProfile.displayName(): String = stripFlags(name).ifBlank { address }
 fun ServerProfile.shortName(): String =
     name.substringAfter('·', name).trim().ifBlank { protocol.uppercase() }
 
+
+fun ServerProfile.isUdpProtocol(): Boolean {
+    val lower = protocol.lowercase()
+    if (lower == "hysteria" || lower == "hysteria2" || lower == "hy2") return true
+    val stream = outbound["streamSettings"] as? kotlinx.serialization.json.JsonObject ?: return false
+    val network = (stream["network"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.lowercase()
+    return network == "hysteria" || network == "quic"
+}
+
+fun ServerProfile.pingPorts(): List<Int> =
+    if (isUdpProtocol()) listOf(443, 2443, 80).filter { it != port } else listOf(port)
+
 fun ServerProfile.protocolLabel(): String {
     val lower = frontProtocol().lowercase()
     return when {

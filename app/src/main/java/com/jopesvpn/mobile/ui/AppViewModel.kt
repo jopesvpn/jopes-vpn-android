@@ -17,6 +17,7 @@ import com.jopesvpn.network.SpeedTester
 import com.jopesvpn.network.PendingUpdate
 import com.jopesvpn.network.UpdateManager
 import com.jopesvpn.subscription.ServerProfile
+import com.jopesvpn.subscription.pingPorts
 import com.jopesvpn.subscription.SubscriptionException
 import com.jopesvpn.subscription.SubscriptionParser
 import kotlinx.coroutines.Dispatchers
@@ -278,13 +279,17 @@ class AppViewModel(
     }
 
     private suspend fun ping(server: ServerProfile): Int? = withContext(Dispatchers.IO) {
-        val started = System.nanoTime()
-        runCatching {
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress(server.address, server.port), 2000)
-            }
-            ((System.nanoTime() - started) / 1_000_000L).toInt()
-        }.getOrNull()
+        for (port in server.pingPorts()) {
+            val started = System.nanoTime()
+            val result = runCatching {
+                Socket().use { socket ->
+                    socket.connect(InetSocketAddress(server.address, port), 1500)
+                }
+                ((System.nanoTime() - started) / 1_000_000L).toInt()
+            }.getOrNull()
+            if (result != null) return@withContext result
+        }
+        null
     }
 
     fun checkUpdate(silent: Boolean = false) {

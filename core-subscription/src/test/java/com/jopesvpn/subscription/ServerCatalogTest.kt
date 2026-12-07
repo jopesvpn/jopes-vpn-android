@@ -57,6 +57,12 @@ class ServerCatalogTest {
     }
 
     @Test
+    fun hysteriaUsesTcpFallbackForPing() {
+        assertEquals(listOf(443, 2443, 80), servers[1].pingPorts())
+        assertEquals(listOf(2443), servers[0].pingPorts())
+    }
+
+    @Test
     fun filtersByQueryAndCountry() {
         val filter = ServerFilter(servers)
         assertEquals(listOf("🇸🇪 Швеция · VLESS Reality"), filter.byCountry("Швеция").map { it.name })
