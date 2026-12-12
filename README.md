@@ -1,51 +1,51 @@
 # Jopes VPN Android
 
-Android VPN client for the Jopes VPN service.
+Android-клиент VPN для сервиса Jopes VPN.
 
-## Stack
+## Стек
 
 - Kotlin 2.2.21, Jetpack Compose (BOM 2025.05.01), Material 3
 - Android Gradle Plugin 8.13.2, Gradle 8.13
-- Xray-core via `core-vpn/libs/libv2ray.aar` (AndroidLibXrayLite)
+- Xray-core через `core-vpn/libs/libv2ray.aar` (AndroidLibXrayLite)
 - `hev-socks5-tunnel` 2.21.0 (JNI, `arm64-v8a`, `armeabi-v7a`)
-- Android `VpnService`, TUN MTU 1420, local SOCKS5 `127.0.0.1:10808`
+- Android `VpnService`, TUN MTU 1420, локальный SOCKS5 `127.0.0.1:10808`
 - OkHttp 4.12.0, kotlinx.serialization 1.9.0, Haze 1.6.10, FlagKit 1.1.0
 - minSdk 26, compileSdk/targetSdk 35, JVM target 17
 
-## Modules
+## Модули
 
-| Module | Responsibility |
+| Модуль | Назначение |
 |---|---|
-| `:app` | Compose UI, ViewModel, activity, update dialog, dependency wiring |
-| `:core-vpn` | `VpnService`, Xray-core wrapper, `hev-socks5-tunnel` bridge, split tunnel, notification |
-| `:core-subscription` | Subscription parsing (Base64 URI list and Xray JSON), server model and filters |
-| `:core-network` | Customer API client, session storage, device identity, speed test, update manager |
+| `:app` | Compose UI, ViewModel, activity, диалог обновления, DI |
+| `:core-vpn` | `VpnService`, обёртка Xray-core, мост `hev-socks5-tunnel`, split tunnel, уведомление |
+| `:core-subscription` | Парсинг подписки (Base64 URI и Xray JSON), модель сервера и фильтры |
+| `:core-network` | Клиент customer API, хранилище сессии, идентификатор устройства, спидтест, менеджер обновлений |
 
-## Protocols
+## Протоколы
 
 - VLESS + REALITY + Vision (TCP)
-- VLESS + XHTTP (REALITY and TLS)
-- Hysteria2 (QUIC/UDP, Salamander obfuscation)
+- VLESS + XHTTP (REALITY и TLS)
+- Hysteria2 (QUIC/UDP, обфускация Salamander)
 - Trojan (TLS)
 - Shadowsocks (AEAD)
-- Subscription input: Base64-encoded URI list or Xray JSON
+- Формат подписки: Base64 URI-список или Xray JSON
 
-## Requirements
+## Требования
 
-- JDK 17 or newer
-- Android SDK with platform 35
-- `JAVA_HOME` and `ANDROID_HOME` set
+- JDK 17 или новее
+- Android SDK с platform 35
+- Установленные `JAVA_HOME` и `ANDROID_HOME`
 - Git
 
-Optional environment variable:
+Необязательная переменная окружения:
 
 ```bash
 JOPES_API_BASE=https://arzhelper.tech/
 ```
 
-Default API base URL is `https://arzhelper.tech/`.
+Базовый URL API по умолчанию: `https://arzhelper.tech/`.
 
-## Build
+## Сборка
 
 Debug:
 
@@ -55,7 +55,7 @@ export ANDROID_HOME=/opt/android-sdk
 ./gradlew :app:assembleDebug
 ```
 
-Debug APK outputs (`app/build/outputs/apk/debug/`):
+Артефакты debug (`app/build/outputs/apk/debug/`):
 
 - `app-arm64-v8a-debug.apk`
 - `app-armeabi-v7a-debug.apk`
@@ -67,15 +67,15 @@ Release:
 ./gradlew :app:assembleRelease
 ```
 
-Release APK outputs (`app/build/outputs/apk/release/`):
+Артефакты release (`app/build/outputs/apk/release/`):
 
 - `app-arm64-v8a-release.apk`
 - `app-armeabi-v7a-release.apk`
 - `app-universal-release.apk`
 
-## Release signing
+## Подпись release
 
-Create `keystore.properties` in the project root (ignored by Git):
+Создать `keystore.properties` в корне проекта (игнорируется Git):
 
 ```properties
 storeFile=release.jks
@@ -84,23 +84,23 @@ keyAlias=your-key-alias
 keyPassword=your-key-password
 ```
 
-`storeFile` is resolved relative to the project root. The same values can be supplied through environment variables `storeFile`, `storePassword`, `keyAlias`, `keyPassword`. Without signing configuration the release build is unsigned.
+`storeFile` разрешается относительно корня проекта. Те же значения можно задать через переменные окружения `storeFile`, `storePassword`, `keyAlias`, `keyPassword`. Без конфигурации подписи release-сборка остаётся неподписанной.
 
-## Versioning
+## Версионирование
 
-`versionName` format:
+Формат `versionName`:
 
 ```text
 major.minor.patch[-beta.N]
 ```
 
-`versionCode` formula:
+Формула `versionCode`:
 
 ```text
 versionCode = major * 1000000 + minor * 10000 + patch * 100 + beta
 ```
 
-`beta` is the beta number for pre-release builds and `0` for stable builds.
+`beta` — номер бета-сборки для pre-release и `0` для стабильной версии.
 
 | versionName | versionCode |
 |---|---:|
@@ -110,17 +110,17 @@ versionCode = major * 1000000 + minor * 10000 + patch * 100 + beta
 | `0.2.0-beta.1` | `20001` |
 | `1.0.0` | `1000000` |
 
-Both values are set in `app/build.gradle.kts` under `defaultConfig`.
+Оба значения задаются в `app/build.gradle.kts` в блоке `defaultConfig`.
 
-## Release publication
+## Публикация релиза
 
-GitHub release tag format:
+Формат тега GitHub release:
 
 ```text
 android-<versionCode>-<versionName>
 ```
 
-The backend update endpoint resolves the latest non-draft release from `jopesvpn/jopes-vpn-android`, selects the APK whose filename contains `arm64`, and compares `versionCode` with the installed app.
+Backend-эндпоинт обновлений берёт последний не-draft релиз из `jopesvpn/jopes-vpn-android`, выбирает APK с `arm64` в имени файла и сравнивает `versionCode` с установленным приложением.
 
 ```bash
 gh release create android-10001-0.1.0-beta.1 \
@@ -131,4 +131,4 @@ gh release create android-10001-0.1.0-beta.1 \
   --prerelease
 ```
 
-Use `--prerelease` for beta builds. The `android-<versionCode>-<versionName>` tag is required for correct version parsing.
+Для бета-сборок использовать `--prerelease`. Тег `android-<versionCode>-<versionName>` обязателен для корректного парсинга версии.
