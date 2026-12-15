@@ -41,8 +41,15 @@ class JopesVpnService : VpnService() {
     @Volatile
     private var stopping = false
     private val cleanupLock = Any()
+    private val notifyLock = Any()
     @Volatile
     private var cleaned = false
+    @Volatile
+    private var foregroundStarted = false
+    @Volatile
+    private var tunnelStarted = false
+    @Volatile
+    private var nativeStopThread: Thread? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -57,6 +64,8 @@ class JopesVpnService : VpnService() {
                 val splitTunnel = intent.getBooleanExtra(EXTRA_SPLIT_TUNNEL, false)
                 stopping = false
                 cleaned = false
+                tunnelStarted = false
+                foregroundStarted = false
                 activeServerName = serverName
                 startForegroundCompat(serverName)
                 connectJob?.cancel()
@@ -68,13 +77,19 @@ class JopesVpnService : VpnService() {
                 connectJob = null
                 stopVpn()
             }
+            else -> {
+                stopping = true
+                stopVpn()
+            }
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun connect(outboundJson: String, serverName: String, dns: String, splitTunnel: Boolean) {
         if (running || stopping) return
         try {
+            runCatching { nativeStopThread?.join(3000) }
+            if (running || stopping) return
             val outbound = Json.parseToJsonElement(outboundJson) as JsonObject
             val dnsServers = dns.split(',').map(String::trim).filter(String::isNotBlank)
                 .ifEmpty { DEFAULT_DNS }
@@ -113,8 +128,10 @@ class JopesVpnService : VpnService() {
             if (!HevTunnel.TProxyStartService(configFile.absolutePath, fd.fd)) {
                 throw IllegalStateException("hev-socks5-tunnel failed to start")
             }
+            tunnelStarted = true
             if (stopping) {
-                teardown(keepError = false)
+                runCatching { fd.close() }
+                stopNative()
                 return
             }
             running = true
@@ -170,11 +187,30 @@ class JopesVpnService : VpnService() {
     }
 
     private fun notifyNow() {
-        val state = _state.value
-        val manager = getSystemService(NotificationManager::class.java)
-        runCatching {
-            manager.notify(NOTIFICATION_ID, buildNotification(state))
+        synchronized(notifyLock) {
+            if (stopping || !running) return
+            val state = _state.value
+            val manager = getSystemService(NotificationManager::class.java)
+            runCatching {
+                manager.notify(NOTIFICATION_ID, buildNotification(state))
+            }
         }
+    }
+
+    private fun cancelNotification() {
+        synchronized(notifyLock) {
+            val manager = getSystemService(NotificationManager::class.java)
+            runCatching { manager.cancel(NOTIFICATION_ID) }
+        }
+    }
+
+    private fun stopNative() {
+        val thread = Thread({
+            runCatching { HevTunnel.TProxyStopService() }
+            core.stop()
+        }, "jopes-vpn-teardown")
+        nativeStopThread = thread
+        thread.start()
     }
 
     private fun stopVpn(keepError: Boolean = false) {
@@ -193,20 +229,22 @@ class JopesVpnService : VpnService() {
             cleaned = true
             statsJob?.cancel()
             statsJob = null
-            shouldStopNative = running
+            shouldStopNative = running || tunnelStarted
             running = false
+            tunnelStarted = false
             connectedAt = 0L
             fd = tun
             tun = null
         }
         runCatching { fd?.close() }
-        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        cancelNotification()
+        if (foregroundStarted) {
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            foregroundStarted = false
+        }
         stopSelf()
         if (shouldStopNative) {
-            Thread({
-                runCatching { HevTunnel.TProxyStopService() }
-                core.stop()
-            }, "jopes-vpn-teardown").start()
+            stopNative()
         } else {
             core.stop()
         }
@@ -238,6 +276,7 @@ class JopesVpnService : VpnService() {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
+        foregroundStarted = true
     }
 
     private fun buildNotification(state: VpnState): Notification {
@@ -272,7 +311,7 @@ class JopesVpnService : VpnService() {
             ((System.currentTimeMillis() - connectedAt) / 1000L).coerceAtLeast(0L)
         } else 0L
         val timerText = formatTimer(elapsedSeconds)
-        val serverText = if (!state.active) "Подключение…" else state.serverName.orEmpty().ifBlank { "Подключено" }
+        val serverText = state.serverName.orEmpty().ifBlank { "Подключение…" }
         val downText = String.format(Locale.US, "%.1f Мбит/с", state.downMbps)
         val upText = String.format(Locale.US, "%.1f Мбит/с", state.upMbps)
         val trafficText = "За сессию: ↓ ${formatBytes(state.downBytes)} · ↑ ${formatBytes(state.upBytes)}"
@@ -376,9 +415,12 @@ class JopesVpnService : VpnService() {
 
         fun stop(context: Context) {
             _state.value = VpnState(active = false, serverName = null)
-            val intent = Intent(context, JopesVpnService::class.java).setAction(ACTION_STOP)
-            runCatching { context.startService(intent) }
-                .onFailure { context.stopService(Intent(context, JopesVpnService::class.java)) }
+            runCatching {
+                context.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
+            }
+            val intent = Intent(context, JopesVpnService::class.java)
+            runCatching { context.stopService(intent) }
+            runCatching { context.startService(intent.setAction(ACTION_STOP)) }
         }
     }
 }
