@@ -52,6 +52,7 @@ class JopesVpnService : VpnService() {
     private var nativeStopThread: Thread? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        android.util.Log.i(TAG, "onStartCommand action=${intent?.action} startId=$startId running=$running stopping=$stopping cleaned=$cleaned tunnelStarted=$tunnelStarted fg=$foregroundStarted")
         when (intent?.action) {
             ACTION_START -> {
                 val outbound = intent.getStringExtra(EXTRA_OUTBOUND)
@@ -86,6 +87,7 @@ class JopesVpnService : VpnService() {
     }
 
     private fun connect(outboundJson: String, serverName: String, dns: String, splitTunnel: Boolean) {
+        android.util.Log.i(TAG, "connect begin server=$serverName running=$running stopping=$stopping cleaned=$cleaned")
         if (running || stopping) return
         try {
             runCatching { nativeStopThread?.join(3000) }
@@ -135,6 +137,7 @@ class JopesVpnService : VpnService() {
                 return
             }
             running = true
+            android.util.Log.i(TAG, "connect success")
             connectedAt = System.currentTimeMillis()
             previousStats = null
             previousSampleNanos = System.nanoTime()
@@ -144,6 +147,7 @@ class JopesVpnService : VpnService() {
                 serverName = serverName,
                 connectedAt = connectedAt,
             )
+            android.util.Log.i(TAG, "state set active=true")
             notifyNow()
             startStatsPolling()
         } catch (error: Throwable) {
@@ -214,14 +218,17 @@ class JopesVpnService : VpnService() {
     }
 
     private fun stopVpn(keepError: Boolean = false) {
+        android.util.Log.i(TAG, "stopVpn keepError=$keepError running=$running tunnelStarted=$tunnelStarted cleaned=$cleaned")
         stopping = true
         if (!keepError) {
             _state.value = VpnState(active = false, serverName = null)
+            android.util.Log.i(TAG, "state set active=false in stopVpn")
         }
         teardown(keepError)
     }
 
     private fun teardown(keepError: Boolean) {
+        android.util.Log.i(TAG, "teardown enter keepError=$keepError running=$running tunnelStarted=$tunnelStarted cleaned=$cleaned")
         val fd: ParcelFileDescriptor?
         val shouldStopNative: Boolean
         synchronized(cleanupLock) {
@@ -236,6 +243,7 @@ class JopesVpnService : VpnService() {
             fd = tun
             tun = null
         }
+        android.util.Log.i(TAG, "teardown closing fd=$fd stopNative=$shouldStopNative")
         runCatching { fd?.close() }
         cancelNotification()
         if (foregroundStarted) {
@@ -251,6 +259,7 @@ class JopesVpnService : VpnService() {
     }
 
     override fun onRevoke() {
+        android.util.Log.i(TAG, "onRevoke called running=$running stopping=$stopping")
         stopping = true
         connectJob?.cancel()
         _state.value = VpnState(active = false, serverName = null)
@@ -259,6 +268,7 @@ class JopesVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        android.util.Log.i(TAG, "onDestroy running=$running tunnelStarted=$tunnelStarted")
         stopping = true
         teardown(keepError = false)
         scope.cancel()
@@ -414,13 +424,15 @@ class JopesVpnService : VpnService() {
         }
 
         fun stop(context: Context) {
+            android.util.Log.i("JopesVpnService", "companion stop called")
             _state.value = VpnState(active = false, serverName = null)
+            android.util.Log.i("JopesVpnService", "state set active=false in companion stop")
             runCatching {
                 context.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
             }
             val intent = Intent(context, JopesVpnService::class.java)
-            runCatching { context.stopService(intent) }
             runCatching { context.startService(intent.setAction(ACTION_STOP)) }
+                .onFailure { runCatching { context.stopService(intent) } }
         }
     }
 }
