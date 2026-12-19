@@ -62,3 +62,40 @@ fun subscriptionError(status: String, fallback: String?): String? = when (status
 fun formatPlanTitle(title: String): String = title.substringBefore('·').trim().ifBlank { title }
 
 fun formatMbps(value: Double): String = String.format(Locale.US, "%.1f Мбит/с", value)
+
+fun formatUpdateNotes(notes: String): String {
+    val normalized = notes.replace("\r\n", "\n").trim()
+    if (normalized.isEmpty()) return ""
+    val section = extractSection(normalized, listOf("## Изменения", "## Что нового", "## Changes"))
+    val body = section.ifBlank {
+        normalized.lineSequence()
+            .dropWhile { line -> line.startsWith("#") || line.isBlank() || line.contains("Версия:") || line.contains("versionCode:") || line.contains("Дата:") }
+            .takeWhile { line -> !line.startsWith("## ") }
+            .joinToString("\n")
+            .trim()
+    }
+    val cleaned = body.lineSequence()
+        .map { line ->
+            line.trim()
+                .removePrefix("- ").removePrefix("* ")
+                .replace("`", "")
+                .replace(Regex("\\*\\*"), "")
+        }
+        .filter { it.isNotBlank() }
+        .take(6)
+        .joinToString("\n")
+    return cleaned.take(600)
+}
+
+private fun extractSection(notes: String, headings: List<String>): String {
+    val lines = notes.lines()
+    val start = lines.indexOfFirst { line -> headings.any { line.trim().equals(it, ignoreCase = true) } }
+    if (start < 0) return ""
+    val collected = mutableListOf<String>()
+    for (index in start + 1 until lines.size) {
+        val line = lines[index]
+        if (line.trim().startsWith("## ")) break
+        collected += line
+    }
+    return collected.joinToString("\n").trim()
+}

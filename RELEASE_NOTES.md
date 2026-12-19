@@ -1,23 +1,22 @@
-# Jopes VPN 0.1.0-beta.3
+# Jopes VPN 0.1.0-beta.4
 
-Версия: `0.1.0-beta.3`
-versionCode: `10003`
+Версия: `0.1.0-beta.4`
+versionCode: `10004`
 Дата: 2026-12-23
 
 ## Изменения
 
-- Исправлена кнопка питания: `pointerInput` сохранял устаревший `onClick` через `rememberUpdatedState`, из-за чего после переподключения повторное нажатие снова отправляло `START` вместо `STOP`.
-- Остановка VPN отправляет `ACTION_STOP` в сервис до fallback `stopService()`, снимает уведомление и корректно освобождает TUN, native-туннель и Xray-core.
-- Добавлены логи жизненного цикла `JopesVpnService` для диагностики.
-- Проверено на эмуляторе: цикл connect -> disconnect -> reconnect -> disconnect без перезапуска приложения.
+- Диалог обновления показывает только раздел «Изменения» из релиза, без заголовка, метаданных и таблицы APK.
+- Убраны markdown-маркеры и пустые строки в тексте обновления.
+- Добавлен тест форматирования заметок релиза.
 
 ## APK
 
 | Файл | ABI | Размер | SHA-256 |
 |---|---|---:|---|
-| `app-arm64-v8a-release.apk` | `arm64-v8a` | 44 738 824 Б | `b11b222451caf7f0132b1ec228f29b66820fa90dc9fe59b9c464486788465bcf` |
-| `app-armeabi-v7a-release.apk` | `armeabi-v7a` | 43 919 632 Б | `e51872b5acf65bc8789b562c36e6f25c20898a39f765893347ee6b458908c08c` |
-| `app-universal-release.apk` | `arm64-v8a`, `armeabi-v7a` | 150 790 123 Б | `150fe75f9ea61440373af71772771ea8ee6b81a219772d34e0b46e27e8a3e32a` |
+| `app-arm64-v8a-release.apk` | `arm64-v8a` | 44 738 820 Б | `b039c7bd8d7bf83f5e487b9af33bee521eabc46e6f2b262603201ec58b60cc83` |
+| `app-armeabi-v7a-release.apk` | `armeabi-v7a` | 43 919 628 Б | `d114532434835a17d2704c22056d5edf1326596e280cc15e3b121d54c69860d7` |
+| `app-universal-release.apk` | `arm64-v8a`, `armeabi-v7a` | 150 790 119 Б | `8627aead0e65c10ef04b4c3a974691d04c6b6d837e3609f1ea37f02305f7459c` |
 
 Для установки на arm64-устройства использовать `app-arm64-v8a-release.apk`.
 
@@ -27,4 +26,4 @@ SHA-256 сертификата: `0273ddfc883a35f5e2183e65f540d06528f2df43c501a79
 ## Примечания
 
 - Обновление приложения работает через `/api/mobile/version`; backend читает последний не-draft релиз из `jopesvpn/jopes-vpn-android` и выбирает APK с `arm64` в имени.
-- Тег релиза: `android-10003-0.1.0-beta.3`.
+- Тег релиза: `android-10004-0.1.0-beta.4`.

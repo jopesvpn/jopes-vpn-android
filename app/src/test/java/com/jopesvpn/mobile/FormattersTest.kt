@@ -6,6 +6,7 @@ import com.jopesvpn.mobile.ui.formatExpiry
 import com.jopesvpn.mobile.ui.formatPlanTitle
 import com.jopesvpn.mobile.ui.formatRub
 import com.jopesvpn.mobile.ui.formatSpeed
+import com.jopesvpn.mobile.ui.formatUpdateNotes
 import com.jopesvpn.mobile.ui.statusColor
 import com.jopesvpn.mobile.ui.statusLabel
 import com.jopesvpn.mobile.ui.subscriptionError
@@ -61,6 +62,13 @@ class FormattersTest {
         assertEquals(true, subscriptionError("EXPIRED", null)?.contains("истекла"))
         assertEquals(true, subscriptionError("LIMITED", null)?.contains("Лимит"))
         assertNull(subscriptionError("ACTIVE", null))
+    }
+
+    @Test
+    fun updateNotesUseOnlyChangesSection() {
+        val notes = "# Jopes VPN 0.1.0-beta.3\n\nВерсия: `0.1.0-beta.3`\n\n## Изменения\n\n- Исправлена кнопка питания\n- Остановка VPN\n\n## APK\n\n| Файл |"
+        assertEquals("Исправлена кнопка питания\nОстановка VPN", formatUpdateNotes(notes))
+        assertEquals("", formatUpdateNotes(""))
     }
 
     @Test

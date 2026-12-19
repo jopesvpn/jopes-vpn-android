@@ -195,10 +195,11 @@ private fun UpdateDialog(
                 style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
                 color = com.jopesvpn.mobile.ui.theme.JopesColors.AccentStart,
             )
-            if (update.notes.isNotBlank()) {
+            val notes = formatUpdateNotes(update.notes)
+            if (notes.isNotBlank()) {
                 androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
                 androidx.compose.material3.Text(
-                    text = update.notes.take(600),
+                    text = notes,
                     style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                     color = com.jopesvpn.mobile.ui.theme.JopesColors.TextSecondary,
                     maxLines = 8,
