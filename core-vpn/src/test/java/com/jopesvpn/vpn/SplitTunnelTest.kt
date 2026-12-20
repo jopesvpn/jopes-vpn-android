@@ -31,6 +31,29 @@ class SplitTunnelTest {
     }
 
     @Test
+    fun routingPlanCoversAllModesAndSkipsOwnPackage() {
+        val all = SplitTunnel.routingPlan("ALL", setOf("com.example.app"), "com.jopesvpn.mobile")
+        assertEquals(emptyList<String>(), all.allowed)
+        assertEquals(listOf("com.jopesvpn.mobile"), all.disallowed)
+
+        val only = SplitTunnel.routingPlan(
+            "ONLY_SELECTED",
+            setOf("com.example.app", "com.jopesvpn.mobile"),
+            "com.jopesvpn.mobile",
+        )
+        assertEquals(listOf("com.example.app"), only.allowed)
+        assertEquals(emptyList<String>(), only.disallowed)
+
+        val exclude = SplitTunnel.routingPlan(
+            "EXCLUDE_SELECTED",
+            setOf("com.example.app", "com.jopesvpn.mobile"),
+            "com.jopesvpn.mobile",
+        )
+        assertEquals(emptyList<String>(), exclude.allowed)
+        assertEquals(listOf("com.jopesvpn.mobile", "com.example.app"), exclude.disallowed)
+    }
+
+    @Test
     fun routesAreValidCidrs() {
         for ((network, prefix) in SplitTunnel.publicIpv4Routes()) {
             assertTrue(prefix in 0..32)

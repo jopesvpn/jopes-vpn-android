@@ -10,6 +10,7 @@ import com.jopesvpn.network.DeviceIdentity
 import com.jopesvpn.network.JopesApi
 import com.jopesvpn.network.MobileWire
 import com.jopesvpn.network.SessionStore
+import com.jopesvpn.network.SplitTunnelMode
 import com.jopesvpn.network.SpeedPhase
 import com.jopesvpn.network.SpeedProgress
 import com.jopesvpn.network.SpeedResult
@@ -206,8 +207,13 @@ class AppViewModel(
         _state.update { it.copy(connectedServer = serverName) }
     }
 
-    fun setSplitTunnel(enabled: Boolean) {
-        settingsStore.setSplitTunnel(enabled)
+    fun setSplitMode(mode: SplitTunnelMode) {
+        settingsStore.setSplitMode(mode)
+        _state.update { it.copy(preferences = settingsStore.preferences.value) }
+    }
+
+    fun setSplitPackages(packages: Set<String>) {
+        settingsStore.setSplitPackages(packages)
         _state.update { it.copy(preferences = settingsStore.preferences.value) }
     }
 

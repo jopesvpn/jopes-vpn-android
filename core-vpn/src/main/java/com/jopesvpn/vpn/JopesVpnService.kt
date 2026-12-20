@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.VpnService
 import android.os.Build
@@ -50,6 +51,8 @@ class JopesVpnService : VpnService() {
     private var tunnelStarted = false
     @Volatile
     private var nativeStopThread: Thread? = null
+    @Volatile
+    private var generation = 0
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         android.util.Log.i(TAG, "onStartCommand action=${intent?.action} startId=$startId running=$running stopping=$stopping cleaned=$cleaned tunnelStarted=$tunnelStarted fg=$foregroundStarted")
@@ -62,7 +65,10 @@ class JopesVpnService : VpnService() {
                 }
                 val serverName = intent.getStringExtra(EXTRA_SERVER_NAME).orEmpty()
                 val dns = intent.getStringExtra(EXTRA_DNS).orEmpty()
-                val splitTunnel = intent.getBooleanExtra(EXTRA_SPLIT_TUNNEL, false)
+                val splitMode = intent.getStringExtra(EXTRA_SPLIT_MODE) ?: SPLIT_ALL
+                val splitPackages = intent.getStringArrayExtra(EXTRA_SPLIT_PACKAGES)?.toSet().orEmpty()
+                val currentGeneration = generation + 1
+                generation = currentGeneration
                 stopping = false
                 cleaned = false
                 tunnelStarted = false
@@ -70,7 +76,7 @@ class JopesVpnService : VpnService() {
                 activeServerName = serverName
                 startForegroundCompat(serverName)
                 connectJob?.cancel()
-                connectJob = scope.launch { connect(outbound, serverName, dns, splitTunnel) }
+                connectJob = scope.launch { connect(outbound, serverName, dns, splitMode, splitPackages) }
             }
             ACTION_STOP -> {
                 stopping = true
@@ -86,7 +92,13 @@ class JopesVpnService : VpnService() {
         return START_NOT_STICKY
     }
 
-    private fun connect(outboundJson: String, serverName: String, dns: String, splitTunnel: Boolean) {
+    private fun connect(
+        outboundJson: String,
+        serverName: String,
+        dns: String,
+        splitMode: String,
+        splitPackages: Set<String>,
+    ) {
         android.util.Log.i(TAG, "connect begin server=$serverName running=$running stopping=$stopping cleaned=$cleaned")
         if (running || stopping) return
         try {
@@ -103,17 +115,11 @@ class JopesVpnService : VpnService() {
                 .addAddress("198.18.0.1", 30)
                 .addDnsServer("1.1.1.1")
                 .addDnsServer("1.0.0.1")
-            if (splitTunnel) {
-                SplitTunnel.publicIpv4Routes().forEach { (network, prefix) ->
-                    builder.addRoute(network, prefix)
-                }
-            } else {
-                builder.addRoute("0.0.0.0", 0)
-            }
+            builder.addRoute("0.0.0.0", 0)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 builder.setMetered(false)
             }
-            runCatching { builder.addDisallowedApplication(packageName) }
+            applySplitRouting(builder, splitMode, splitPackages)
             dnsServers.forEach { runCatching { builder.addDnsServer(it) } }
 
             val fd = builder.establish() ?: throw IllegalStateException("VPN permission denied")
@@ -146,6 +152,8 @@ class JopesVpnService : VpnService() {
                 active = true,
                 serverName = serverName,
                 connectedAt = connectedAt,
+                splitMode = splitMode,
+                splitPackages = splitPackages,
             )
             android.util.Log.i(TAG, "state set active=true")
             notifyNow()
@@ -156,6 +164,31 @@ class JopesVpnService : VpnService() {
             val message = error.message ?: error.javaClass.simpleName
             _state.value = VpnState(active = false, serverName = null, error = message)
             teardown(keepError = true)
+        }
+    }
+
+    private fun applySplitRouting(
+        builder: Builder,
+        mode: String,
+        packages: Set<String>,
+    ) {
+        val plan = SplitTunnel.routingPlan(mode, packages, packageName)
+        android.util.Log.i(TAG, "split routing mode=$mode allowed=${plan.allowed} disallowed=${plan.disallowed}")
+        plan.allowed.forEach { pkg ->
+            runCatching { builder.addAllowedApplication(pkg) }
+                .onFailure { error ->
+                    if (error !is PackageManager.NameNotFoundException) {
+                        android.util.Log.w(TAG, "addAllowedApplication failed for $pkg", error)
+                    }
+                }
+        }
+        plan.disallowed.forEach { pkg ->
+            runCatching { builder.addDisallowedApplication(pkg) }
+                .onFailure { error ->
+                    if (error !is PackageManager.NameNotFoundException) {
+                        android.util.Log.w(TAG, "addDisallowedApplication failed for $pkg", error)
+                    }
+                }
         }
     }
 
@@ -228,6 +261,7 @@ class JopesVpnService : VpnService() {
     }
 
     private fun teardown(keepError: Boolean) {
+        val stopGeneration = generation
         android.util.Log.i(TAG, "teardown enter keepError=$keepError running=$running tunnelStarted=$tunnelStarted cleaned=$cleaned")
         val fd: ParcelFileDescriptor?
         val shouldStopNative: Boolean
@@ -245,12 +279,14 @@ class JopesVpnService : VpnService() {
         }
         android.util.Log.i(TAG, "teardown closing fd=$fd stopNative=$shouldStopNative")
         runCatching { fd?.close() }
-        cancelNotification()
-        if (foregroundStarted) {
-            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-            foregroundStarted = false
+        if (stopGeneration == generation) {
+            cancelNotification()
+            if (foregroundStarted) {
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+                foregroundStarted = false
+            }
+            stopSelf()
         }
-        stopSelf()
         if (shouldStopNative) {
             stopNative()
         } else {
@@ -269,6 +305,10 @@ class JopesVpnService : VpnService() {
 
     override fun onDestroy() {
         android.util.Log.i(TAG, "onDestroy running=$running tunnelStarted=$tunnelStarted")
+        if (!stopping && (running || connectJob?.isActive == true)) {
+            super.onDestroy()
+            return
+        }
         stopping = true
         teardown(keepError = false)
         scope.cancel()
@@ -386,6 +426,8 @@ class JopesVpnService : VpnService() {
         val downMbps: Double = 0.0,
         val upMbps: Double = 0.0,
         val connectedAt: Long = 0L,
+        val splitMode: String = SPLIT_ALL,
+        val splitPackages: Set<String> = emptySet(),
     )
 
     companion object {
@@ -397,7 +439,11 @@ class JopesVpnService : VpnService() {
         const val EXTRA_OUTBOUND = "outbound"
         const val EXTRA_SERVER_NAME = "server_name"
         const val EXTRA_DNS = "dns"
-        const val EXTRA_SPLIT_TUNNEL = "split_tunnel"
+        const val EXTRA_SPLIT_MODE = "split_mode"
+        const val EXTRA_SPLIT_PACKAGES = "split_packages"
+        const val SPLIT_ALL = "ALL"
+        const val SPLIT_ONLY_SELECTED = "ONLY_SELECTED"
+        const val SPLIT_EXCLUDE_SELECTED = "EXCLUDE_SELECTED"
         const val SOCKS_PORT = 10808
         private const val MTU = 1420
         private const val STATS_INTERVAL_MS = 1000L
@@ -411,7 +457,8 @@ class JopesVpnService : VpnService() {
             outbound: String,
             serverName: String,
             dns: String = "",
-            splitTunnel: Boolean = false,
+            splitMode: String = SPLIT_ALL,
+            splitPackages: Set<String> = emptySet(),
         ) {
             _state.value = VpnState(active = false, serverName = serverName)
             val intent = Intent(context, JopesVpnService::class.java)
@@ -419,7 +466,8 @@ class JopesVpnService : VpnService() {
                 .putExtra(EXTRA_OUTBOUND, outbound)
                 .putExtra(EXTRA_SERVER_NAME, serverName)
                 .putExtra(EXTRA_DNS, dns)
-                .putExtra(EXTRA_SPLIT_TUNNEL, splitTunnel)
+                .putExtra(EXTRA_SPLIT_MODE, splitMode)
+                .putExtra(EXTRA_SPLIT_PACKAGES, splitPackages.toTypedArray())
             context.startForegroundService(intent)
         }
 

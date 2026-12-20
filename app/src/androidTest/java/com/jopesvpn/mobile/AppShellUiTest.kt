@@ -62,7 +62,7 @@ class AppShellUiTest {
                 ),
             )
         ),
-        speed = SpeedUiState(result = SpeedResult(42.5, 18.2)),
+        speed = SpeedUiState(result = SpeedResult(42, 42.5, 18.2)),
     )
 
     private fun setShell(initial: AppUiState, vpn: JopesVpnService.VpnState = JopesVpnService.VpnState()) {
@@ -75,14 +75,21 @@ class AppShellUiTest {
                         vpnState = vpn,
                         onConnect = {},
                         onDisconnect = {},
+                        onRequestOverlay = {},
                         onRefresh = {},
                         onSelectServer = {},
-                        onSetSplitTunnel = {},
+                        onSetSplitMode = {},
+                        onSetSplitPackages = {},
+                        onReconnect = {},
                         onSetCustomDns = {},
                         onSetAutoRefresh = {},
                         onMeasureSpeed = {},
                         onMeasurePings = {},
                         onCheckUpdate = {},
+                        onDownloadUpdate = {},
+                        onInstallUpdate = {},
+                        onRequestInstallPermission = {},
+                        onDismissUpdate = {},
                         onLogout = {},
                     )
                 }

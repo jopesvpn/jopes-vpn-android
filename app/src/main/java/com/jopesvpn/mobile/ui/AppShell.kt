@@ -1,5 +1,6 @@
 package com.jopesvpn.mobile.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -36,7 +37,9 @@ import com.jopesvpn.mobile.ui.screens.HomeScreen
 import com.jopesvpn.mobile.ui.screens.ServersScreen
 import com.jopesvpn.mobile.ui.screens.SettingsScreen
 import com.jopesvpn.mobile.ui.screens.SpeedScreen
+import com.jopesvpn.mobile.ui.screens.SplitTunnelScreen
 import com.jopesvpn.mobile.ui.screens.SubscriptionScreen
+import com.jopesvpn.network.SplitTunnelMode
 import com.jopesvpn.mobile.ui.theme.JopesColors
 import com.jopesvpn.mobile.ui.theme.rememberGlassState
 import com.jopesvpn.vpn.JopesVpnService
@@ -51,7 +54,9 @@ fun AppShell(
     onRequestOverlay: () -> Unit,
     onRefresh: () -> Unit,
     onSelectServer: (Int) -> Unit,
-    onSetSplitTunnel: (Boolean) -> Unit,
+    onSetSplitMode: (SplitTunnelMode) -> Unit,
+    onSetSplitPackages: (Set<String>) -> Unit,
+    onReconnect: () -> Unit,
     onSetCustomDns: (String) -> Unit,
     onSetAutoRefresh: (Boolean) -> Unit,
     onMeasureSpeed: () -> Unit,
@@ -65,6 +70,9 @@ fun AppShell(
 ) {
     var tab by rememberSaveable { mutableStateOf(AppTab.Home) }
     var showSubscription by rememberSaveable { mutableStateOf(false) }
+    var showSplitTunnel by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = showSubscription) { showSubscription = false }
+    BackHandler(enabled = showSplitTunnel) { showSplitTunnel = false }
     val context = androidx.compose.ui.platform.LocalContext.current
     val overlayGranted = rememberOverlayGranted()
     val glass = rememberGlassState()
@@ -86,6 +94,16 @@ fun AppShell(
                     glass = matte,
                     onBack = { showSubscription = false },
                     onRefresh = onRefresh,
+                )
+            } else if (showSplitTunnel) {
+                SplitTunnelScreen(
+                    state = state,
+                    vpnState = vpnState,
+                    glass = matte,
+                    onBack = { showSplitTunnel = false },
+                    onSetMode = onSetSplitMode,
+                    onSetPackages = onSetSplitPackages,
+                    onReconnect = onReconnect,
                 )
             } else {
                 AnimatedContent(
@@ -125,7 +143,7 @@ fun AppShell(
                             state = state,
                             glass = matte,
                             onOpenSubscription = { showSubscription = true },
-                            onSetSplitTunnel = onSetSplitTunnel,
+                            onOpenSplitTunnel = { showSplitTunnel = true },
                             onSetCustomDns = onSetCustomDns,
                             onSetAutoRefresh = onSetAutoRefresh,
                             onCheckUpdate = onCheckUpdate,
@@ -136,7 +154,7 @@ fun AppShell(
             }
         }
 
-        if (!showSubscription) {
+        if (!showSubscription && !showSplitTunnel) {
             BottomNav(
                 selected = tab,
                 onSelect = { tab = it },
@@ -156,7 +174,7 @@ fun AppShell(
             )
         }
 
-        if (!overlayGranted && tab == AppTab.Home && !showSubscription) {
+        if (!overlayGranted && tab == AppTab.Home && !showSubscription && !showSplitTunnel) {
             OverlayPermissionBanner(
                 onRequest = onRequestOverlay,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 88.dp),

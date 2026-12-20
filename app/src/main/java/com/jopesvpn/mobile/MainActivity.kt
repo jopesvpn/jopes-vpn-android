@@ -25,6 +25,7 @@ import com.jopesvpn.mobile.ui.AppShell
 import com.jopesvpn.mobile.ui.AppViewModel
 import com.jopesvpn.mobile.ui.LoginScreen
 import com.jopesvpn.mobile.ui.theme.JopesTheme
+import com.jopesvpn.network.SplitTunnelMode
 import com.jopesvpn.vpn.JopesVpnService
 import com.jopesvpn.mobile.JopesApp
 import kotlinx.serialization.json.Json
@@ -33,7 +34,8 @@ class MainActivity : ComponentActivity() {
     private var pendingOutbound: String? = null
     private var pendingName: String? = null
     private var pendingDns: String = ""
-    private var pendingSplit: Boolean = false
+    private var pendingSplitMode: String = JopesVpnService.SPLIT_ALL
+    private var pendingSplitPackages: Set<String> = emptySet()
 
     private val vpnPermission = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -41,13 +43,15 @@ class MainActivity : ComponentActivity() {
         val outbound = pendingOutbound
         val name = pendingName
         val dns = pendingDns
-        val split = pendingSplit
+        val splitMode = pendingSplitMode
+        val splitPackages = pendingSplitPackages
         pendingOutbound = null
         pendingName = null
         pendingDns = ""
-        pendingSplit = false
+        pendingSplitMode = JopesVpnService.SPLIT_ALL
+        pendingSplitPackages = emptySet()
         if (result.resultCode == Activity.RESULT_OK && outbound != null) {
-            startVpn(outbound, name.orEmpty(), dns, split)
+            startVpn(outbound, name.orEmpty(), dns, splitMode, splitPackages)
         }
     }
 
@@ -88,21 +92,34 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun requestConnect(outbound: String, name: String, dns: String, splitTunnel: Boolean) {
+    private fun requestConnect(
+        outbound: String,
+        name: String,
+        dns: String,
+        splitMode: String,
+        splitPackages: Set<String>,
+    ) {
         val consent = VpnService.prepare(this)
         if (consent != null) {
             pendingOutbound = outbound
             pendingName = name
             pendingDns = dns
-            pendingSplit = splitTunnel
+            pendingSplitMode = splitMode
+            pendingSplitPackages = splitPackages
             vpnPermission.launch(consent)
         } else {
-            startVpn(outbound, name, dns, splitTunnel)
+            startVpn(outbound, name, dns, splitMode, splitPackages)
         }
     }
 
-    private fun startVpn(outbound: String, name: String, dns: String = "", splitTunnel: Boolean = false) {
-        JopesVpnService.start(this, outbound, name, dns, splitTunnel)
+    private fun startVpn(
+        outbound: String,
+        name: String,
+        dns: String = "",
+        splitMode: String = JopesVpnService.SPLIT_ALL,
+        splitPackages: Set<String> = emptySet(),
+    ) {
+        JopesVpnService.start(this, outbound, name, dns, splitMode, splitPackages)
     }
 }
 
@@ -116,7 +133,7 @@ private fun openOverlaySettings(context: android.content.Context) {
 
 @Composable
 private fun JopesRoot(
-    onConnect: (String, String, String, Boolean) -> Unit,
+    onConnect: (String, String, String, String, Set<String>) -> Unit,
     viewModel: AppViewModel = viewModel(factory = viewModelFactory()),
 ) {
     val state by viewModel.state.collectAsState()
@@ -137,14 +154,27 @@ private fun JopesRoot(
                     Json.encodeToString(kotlinx.serialization.json.JsonObject.serializer(), server.outbound),
                     server.name,
                     state.preferences.customDns,
-                    state.preferences.splitTunnel,
+                    state.preferences.splitMode.name,
+                    state.preferences.splitPackages,
+                )
+            },
+            onReconnect = {
+                val server = state.servers.getOrNull(state.selectedServer) ?: return@AppShell
+                JopesVpnService.stop(context)
+                onConnect(
+                    Json.encodeToString(kotlinx.serialization.json.JsonObject.serializer(), server.outbound),
+                    server.name,
+                    state.preferences.customDns,
+                    state.preferences.splitMode.name,
+                    state.preferences.splitPackages,
                 )
             },
             onDisconnect = { JopesVpnService.stop(context) },
             onRequestOverlay = { openOverlaySettings(context) },
             onRefresh = viewModel::refresh,
             onSelectServer = viewModel::selectServer,
-            onSetSplitTunnel = viewModel::setSplitTunnel,
+            onSetSplitMode = viewModel::setSplitMode,
+            onSetSplitPackages = viewModel::setSplitPackages,
             onSetCustomDns = viewModel::setCustomDns,
             onSetAutoRefresh = viewModel::setAutoRefresh,
             onMeasureSpeed = viewModel::measureSpeed,

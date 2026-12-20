@@ -62,7 +62,7 @@ fun SettingsScreen(
     state: AppUiState,
     glass: GlassState,
     onOpenSubscription: () -> Unit,
-    onSetSplitTunnel: (Boolean) -> Unit,
+    onOpenSplitTunnel: () -> Unit,
     onSetCustomDns: (String) -> Unit,
     onSetAutoRefresh: (Boolean) -> Unit,
     onCheckUpdate: () -> Unit,
@@ -103,8 +103,8 @@ fun SettingsScreen(
         ) {
             SettingRow(
                 title = "Раздельное туннелирование",
-                subtitle = if (state.preferences.splitTunnel) "Включено" else "Выключено",
-                onClick = { onSetSplitTunnel(!state.preferences.splitTunnel) },
+                subtitle = splitModeSubtitle(state.preferences.splitMode, state.preferences.splitPackages.size),
+                onClick = onOpenSplitTunnel,
             )
             Divider()
             SettingRow(
@@ -280,6 +280,12 @@ private fun AccountCard(state: AppUiState, glass: GlassState, onClick: () -> Uni
             )
         }
     }
+}
+
+private fun splitModeSubtitle(mode: com.jopesvpn.network.SplitTunnelMode, selected: Int): String = when (mode) {
+    com.jopesvpn.network.SplitTunnelMode.ALL -> "Все приложения"
+    com.jopesvpn.network.SplitTunnelMode.ONLY_SELECTED -> "Только выбранные ($selected)"
+    com.jopesvpn.network.SplitTunnelMode.EXCLUDE_SELECTED -> "Исключено приложений: $selected"
 }
 
 private fun updateSubtitle(state: AppUiState): String {
