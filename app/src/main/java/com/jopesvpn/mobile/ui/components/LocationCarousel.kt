@@ -1,5 +1,11 @@
 package com.jopesvpn.mobile.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -28,6 +35,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
@@ -42,9 +50,10 @@ import com.jopesvpn.mobile.ui.theme.TabularNumbers
 import com.jopesvpn.subscription.ServerProfile
 import com.jopesvpn.subscription.country
 import com.jopesvpn.subscription.protocolLabel
+import com.jopesvpn.subscription.shortName
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-private val CardWidth = 212.dp
+private val CardWidth = 236.dp
 private val CardGap = 12.dp
 
 @Composable
@@ -52,6 +61,7 @@ fun LocationCarousel(
     servers: List<ServerProfile>,
     selectedIndex: Int,
     connectedName: String?,
+    pings: Map<String, Int?>,
     downMbps: Double,
     upMbps: Double,
     onSelect: (Int) -> Unit,
@@ -99,6 +109,7 @@ fun LocationCarousel(
                 server = server,
                 active = isActive || isConnected,
                 connected = isConnected,
+                ping = pings[server.name],
                 downMbps = downMbps,
                 upMbps = upMbps,
                 distanceFraction = distanceFraction,
@@ -113,22 +124,35 @@ private fun LocationCard(
     server: ServerProfile,
     active: Boolean,
     connected: Boolean,
+    ping: Int?,
     downMbps: Double,
     upMbps: Double,
     distanceFraction: Float,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(24.dp)
-    val textColor = if (active) Color.White else JopesColors.TextPrimary
-    val secondaryColor = if (active) Color.White.copy(alpha = 0.82f) else JopesColors.TextSecondary
+    val textColor by animateColorAsState(if (active) Color.White else JopesColors.TextPrimary, tween(200), label = "cardText")
+    val secondaryColor by animateColorAsState(
+        if (active) Color.White.copy(alpha = 0.82f) else JopesColors.TextSecondary,
+        tween(200),
+        label = "cardSecondary",
+    )
+    val elevation by animateDpAsState(if (active) 10.dp else 0.dp, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow), label = "cardElevation")
+    val pingColor = when {
+        ping == null -> JopesColors.TextSecondary
+        ping <= 150 -> JopesColors.Success
+        else -> JopesColors.Error
+    }
+    val showLive = active && (downMbps > 0.0 || upMbps > 0.0)
     Column(
         modifier = Modifier
             .width(CardWidth)
+            .shadow(elevation, RoundedCornerShape(24.dp), clip = false)
             .graphicsLayer {
-                val scale = 1f - 0.07f * distanceFraction
-                scaleX = scale
-                scaleY = scale
-                alpha = 1f - 0.4f * distanceFraction
+                val scaleFactor = 1f - 0.06f * distanceFraction
+                scaleX = scaleFactor
+                scaleY = scaleFactor
+                alpha = 1f - 0.42f * distanceFraction
             }
             .clip(shape)
             .then(
@@ -139,17 +163,18 @@ private fun LocationCard(
                 if (active) Modifier else Modifier.border(1.dp, JopesColors.Outline, shape)
             )
             .clickable(onClick = onClick)
-            .padding(16.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ServerFlag(
-                server = server,
-                size = 38.dp,
-                modifier = Modifier.background(
-                    if (active) Color(0x33FFFFFF) else Color.Transparent,
-                    CircleShape,
-                ),
-            )
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(if (active) Color(0x33FFFFFF) else JopesColors.Surface),
+                contentAlignment = Alignment.Center,
+            ) {
+                ServerFlag(server = server, size = 34.dp)
+            }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -161,7 +186,7 @@ private fun LocationCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = server.protocolLabel(),
+                    text = "${server.protocolLabel()} · ${server.shortName()}",
                     color = secondaryColor,
                     fontSize = 11.sp,
                     maxLines = 1,
@@ -169,19 +194,57 @@ private fun LocationCard(
                 )
             }
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            MetricText(
-                text = "↓ ${formatMbps(if (active) downMbps else 0.0)}",
-                color = if (active) textColor else JopesColors.TextSecondary,
-            )
-            MetricText(
-                text = "↑ ${formatMbps(if (active) upMbps else 0.0)}",
-                color = if (active) textColor else JopesColors.TextSecondary,
-            )
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (active) Color(0x2E000000) else JopesColors.Surface)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(if (active) Color.White else pingColor)
+                )
+                Spacer(Modifier.size(5.dp))
+                Text(
+                    text = when {
+                        connected -> "Активен"
+                        ping != null -> "$ping мс"
+                        else -> "Пинг…"
+                    },
+                    style = TabularNumbers.merge(
+                        androidx.compose.ui.text.TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    ),
+                    color = if (active) Color.White else pingColor,
+                    maxLines = 1,
+                )
+            }
+            if (showLive) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MetricText(
+                        text = "↓ ${formatMbps(downMbps)}",
+                        color = if (active) textColor else JopesColors.TextSecondary,
+                    )
+                    MetricText(
+                        text = "↑ ${formatMbps(upMbps)}",
+                        color = if (active) textColor else JopesColors.TextSecondary,
+                    )
+                }
+            } else if (!active) {
+                Text(
+                    text = "Выбрать",
+                    style = androidx.compose.ui.text.TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                    color = JopesColors.TextSecondary,
+                )
+            }
         }
     }
 }
@@ -190,7 +253,7 @@ private fun LocationCard(
 private fun MetricText(text: String, color: Color) {
     Text(
         text = text,
-        style = TabularNumbers.merge(androidx.compose.ui.text.TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold)),
+        style = TabularNumbers.merge(androidx.compose.ui.text.TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold)),
         color = color,
         maxLines = 1,
     )

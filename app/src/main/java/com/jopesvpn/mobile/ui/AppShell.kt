@@ -2,6 +2,9 @@ package com.jopesvpn.mobile.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,10 +14,36 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.jopesvpn.mobile.ui.theme.TabularNumbers
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -41,6 +70,8 @@ import com.jopesvpn.mobile.ui.screens.SplitTunnelScreen
 import com.jopesvpn.mobile.ui.screens.SubscriptionScreen
 import com.jopesvpn.network.SplitTunnelMode
 import com.jopesvpn.mobile.ui.theme.JopesColors
+import com.jopesvpn.mobile.ui.formatFileSize
+import com.jopesvpn.mobile.ui.parseUpdateReport
 import com.jopesvpn.mobile.ui.theme.rememberGlassState
 import com.jopesvpn.vpn.JopesVpnService
 import dev.chrisbanes.haze.hazeSource
@@ -193,105 +224,303 @@ private fun UpdateDialog(
 ) {
     val update = state.pendingUpdate ?: return
     if (state.updateDismissed && !update.mandatory) return
+    val report = remember(update.notes) { parseUpdateReport(update.notes) }
+    val scroll = rememberScrollState()
     androidx.compose.ui.window.Dialog(onDismissRequest = { if (!update.mandatory) onDismiss() }) {
-        androidx.compose.foundation.layout.Column(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
-                .background(com.jopesvpn.mobile.ui.theme.JopesColors.Surface)
-                .border(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.08f), androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
-                .padding(20.dp),
+                .heightIn(max = 680.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(JopesColors.Surface)
+                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(28.dp)),
         ) {
-            androidx.compose.material3.Text(
-                text = if (update.mandatory) "Нужно обновление" else "Доступно обновление",
-                style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
-                color = com.jopesvpn.mobile.ui.theme.JopesColors.TextPrimary,
-            )
-            androidx.compose.foundation.layout.Spacer(Modifier.height(6.dp))
-            androidx.compose.material3.Text(
-                text = "Версия ${update.versionName}",
-                style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
-                color = com.jopesvpn.mobile.ui.theme.JopesColors.AccentStart,
-            )
-            val notes = formatUpdateNotes(update.notes)
-            if (notes.isNotBlank()) {
-                androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
-                androidx.compose.material3.Text(
-                    text = notes,
-                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                    color = com.jopesvpn.mobile.ui.theme.JopesColors.TextSecondary,
-                    maxLines = 8,
-                )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(JopesColors.SurfaceRaised.copy(alpha = 0.55f))
+                    .padding(horizontal = 22.dp, vertical = 20.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(JopesColors.ButtonGradient),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = if (update.mandatory) "Обязательное обновление" else "Доступно обновление",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = JopesColors.AccentStart,
+                        )
+                        Text(
+                            text = "Jopes VPN ${update.versionName}",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = JopesColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (update.mandatory) {
+                        Text(
+                            text = "ВАЖНО",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = JopesColors.AccentInk,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(JopesColors.AccentGradient)
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ReportChip(label = "Версия", value = update.versionName)
+                    report.date?.let { ReportChip(label = "Дата", value = it) }
+                    report.sizeBytes?.let { ReportChip(label = "Размер", value = formatFileSize(it)) }
+                }
             }
-            val error = state.updateError
-            if (error != null) {
-                androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
-                androidx.compose.material3.Text(
-                    text = error,
-                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                    color = com.jopesvpn.mobile.ui.theme.JopesColors.Error,
-                )
-            }
-            androidx.compose.foundation.layout.Spacer(Modifier.height(16.dp))
-            when {
-                state.updateNeedsPermission -> {
-                    androidx.compose.material3.Text(
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(JopesColors.Outline)
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(scroll)
+                    .padding(horizontal = 22.dp, vertical = 18.dp),
+            ) {
+                if (report.sections.isEmpty()) {
+                    Text(
+                        text = "Исправления и улучшения стабильности.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = JopesColors.TextSecondary,
+                    )
+                } else {
+                    report.sections.forEachIndexed { index, section ->
+                        if (index > 0) Spacer(Modifier.height(18.dp))
+                        Text(
+                            text = section.title.uppercase(),
+                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
+                            color = JopesColors.AccentStart,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        section.bullets.forEach { bullet ->
+                            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(top = 7.dp)
+                                        .size(5.dp)
+                                        .clip(CircleShape)
+                                        .background(JopesColors.AccentStart.copy(alpha = 0.85f))
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = bullet,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = JopesColors.TextPrimary.copy(alpha = 0.92f),
+                                )
+                            }
+                        }
+                    }
+                }
+                state.updateError?.let { error ->
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = JopesColors.Error,
+                    )
+                }
+                if (state.updateNeedsPermission) {
+                    Spacer(Modifier.height(14.dp))
+                    Text(
                         text = "Разреши установку из этого источника и вернись в приложение.",
-                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                        color = com.jopesvpn.mobile.ui.theme.JopesColors.TextSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = JopesColors.TextSecondary,
                     )
-                    androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
-                    UpdateDialogButton("Разрешить установку", primary = true, onClick = onRequestPermission)
-                }
-                state.updateReadyFile != null -> {
-                    UpdateDialogButton("Установить", primary = true, onClick = onInstall)
-                }
-                state.updateDownloading -> {
-                    androidx.compose.material3.LinearProgressIndicator(
-                        progress = { state.updateProgress.coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth(),
-                        color = com.jopesvpn.mobile.ui.theme.JopesColors.AccentStart,
-                        trackColor = com.jopesvpn.mobile.ui.theme.JopesColors.SurfaceRaised,
-                    )
-                    androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
-                    androidx.compose.material3.Text(
-                        text = "Скачивание… ${(state.updateProgress * 100).toInt()}%",
-                        style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
-                        color = com.jopesvpn.mobile.ui.theme.JopesColors.TextSecondary,
-                    )
-                }
-                else -> {
-                    UpdateDialogButton("Обновить", primary = true, onClick = onDownload)
                 }
             }
-            if (!update.mandatory) {
-                androidx.compose.foundation.layout.Spacer(Modifier.height(6.dp))
-                UpdateDialogButton("Позже", primary = false, onClick = onDismiss)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(JopesColors.Outline)
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                UpdateActionButton(
+                    state = state,
+                    onDownload = onDownload,
+                    onInstall = onInstall,
+                    onRequestPermission = onRequestPermission,
+                )
+                if (!update.mandatory) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Позже",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = JopesColors.TextSecondary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(onClick = onDismiss)
+                            .padding(horizontal = 18.dp, vertical = 8.dp),
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun UpdateDialogButton(text: String, primary: Boolean, onClick: () -> Unit) {
-    androidx.compose.foundation.layout.Box(
+private fun ReportChip(label: String, value: String) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White.copy(alpha = 0.05f))
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = JopesColors.TextSecondary,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = JopesColors.TextPrimary,
+            maxLines = 1,
+        )
+    }
+}
+
+private enum class UpdateAction { Download, Install, Permission, Progress }
+
+@Composable
+private fun UpdateActionButton(
+    state: AppUiState,
+    onDownload: () -> Unit,
+    onInstall: () -> Unit,
+    onRequestPermission: () -> Unit,
+) {
+    val action = when {
+        state.updateNeedsPermission -> UpdateAction.Permission
+        state.updateReadyFile != null -> UpdateAction.Install
+        state.updateDownloading -> UpdateAction.Progress
+        else -> UpdateAction.Download
+    }
+    AnimatedContent(
+        targetState = action,
+        transitionSpec = {
+            (fadeIn(tween(220)) + scaleIn(tween(260), initialScale = 0.92f))
+                .togetherWith(fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.96f))
+        },
+        label = "updateAction",
+    ) { current ->
+        when (current) {
+            UpdateAction.Progress -> {
+                val progress by animateFloatAsState(
+                    targetValue = state.updateProgress.coerceIn(0f, 1f),
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessLow),
+                    label = "updateProgress",
+                )
+                val percent = (progress * 100f).toInt().coerceIn(0, 100)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(JopesColors.SurfaceRaised),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress.coerceAtLeast(0.02f))
+                            .height(56.dp)
+                            .background(JopesColors.AccentGradient)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            text = "$percent%",
+                            style = TabularNumbers.merge(
+                                MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                            ),
+                            color = if (progress > 0.55f) JopesColors.AccentInk else JopesColors.TextPrimary,
+                        )
+                    }
+                }
+            }
+            UpdateAction.Install -> UpdateActionSurface(
+                text = "Установить",
+                primary = true,
+                onClick = onInstall,
+            )
+            UpdateAction.Permission -> UpdateActionSurface(
+                text = "Разрешить установку",
+                primary = true,
+                onClick = onRequestPermission,
+            )
+            UpdateAction.Download -> UpdateActionSurface(
+                text = "Обновить",
+                primary = true,
+                onClick = onDownload,
+            )
+        }
+    }
+}
+
+@Composable
+private fun UpdateActionSurface(text: String, primary: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "updateButtonScale",
+    )
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp)
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .height(56.dp)
+            .clip(RoundedCornerShape(18.dp))
             .background(
-                if (primary) com.jopesvpn.mobile.ui.theme.JopesColors.ButtonGradient
-                else androidx.compose.ui.graphics.SolidColor(com.jopesvpn.mobile.ui.theme.JopesColors.SurfaceRaised)
+                if (primary) JopesColors.ButtonGradient
+                else SolidColor(JopesColors.SurfaceRaised)
             )
-            .clickable(onClick = onClick),
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        androidx.compose.material3.Text(
+        Text(
             text = text,
-            style = androidx.compose.material3.MaterialTheme.typography.labelLarge.copy(
-                color = if (primary) androidx.compose.ui.graphics.Color.White
-                else com.jopesvpn.mobile.ui.theme.JopesColors.TextPrimary,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            style = MaterialTheme.typography.labelLarge.copy(
+                color = if (primary) Color.White else JopesColors.TextPrimary,
+                fontWeight = FontWeight.Bold,
             ),
         )
     }

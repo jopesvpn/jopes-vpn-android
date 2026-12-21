@@ -27,12 +27,22 @@ data class SpeedResult(
     val uploadMbps: Double,
 )
 
-class SpeedTester(private val baseUrl: String = DEFAULT_URL) {
+class SpeedTester(
+    private val baseUrl: String = DEFAULT_URL,
+    proxyPort: Int? = null,
+    private val downloadSeconds: Double = 2.5,
+    private val uploadSeconds: Double = 2.0,
+) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(20, TimeUnit.SECONDS)
         .retryOnConnectionFailure(false)
+        .apply {
+            if (proxyPort != null) {
+                proxy(java.net.Proxy(java.net.Proxy.Type.SOCKS, java.net.InetSocketAddress("127.0.0.1", proxyPort)))
+            }
+        }
         .build()
 
     suspend fun measure(onProgress: suspend (SpeedProgress) -> Unit = {}): SpeedResult =
@@ -94,19 +104,19 @@ class SpeedTester(private val baseUrl: String = DEFAULT_URL) {
                         onProgress(
                             SpeedProgress(
                                 phase = SpeedPhase.Download,
-                                fraction = (phaseElapsed / DOWNLOAD_SECONDS).toFloat().coerceIn(0f, 1f),
+                                fraction = (phaseElapsed / downloadSeconds).toFloat().coerceIn(0f, 1f),
                                 pingMs = ping,
                                 downloadMbps = best,
                             )
                         )
                     }
-                    if (phaseElapsed >= DOWNLOAD_SECONDS) {
+                    if (phaseElapsed >= downloadSeconds) {
                         done = true
                         break
                     }
                 }
             }
-            if ((System.nanoTime() - started) / 1_000_000_000.0 >= DOWNLOAD_SECONDS) done = true
+            if ((System.nanoTime() - started) / 1_000_000_000.0 >= downloadSeconds) done = true
         }
         val elapsed = (System.nanoTime() - started) / 1_000_000_000.0
         val overall = naiveMbps(total, elapsed)
@@ -144,14 +154,14 @@ class SpeedTester(private val baseUrl: String = DEFAULT_URL) {
                 onProgress(
                     SpeedProgress(
                         phase = SpeedPhase.Upload,
-                        fraction = (phaseElapsed / UPLOAD_SECONDS).toFloat().coerceIn(0f, 1f),
+                        fraction = (phaseElapsed / uploadSeconds).toFloat().coerceIn(0f, 1f),
                         pingMs = ping,
                         downloadMbps = download,
                         uploadMbps = best,
                     )
                 )
             }
-            if (phaseElapsed >= UPLOAD_SECONDS) break
+            if (phaseElapsed >= uploadSeconds) break
         }
         val elapsed = (System.nanoTime() - started) / 1_000_000_000.0
         if (elapsed < MIN_ELAPSED) return 0.0
@@ -166,8 +176,8 @@ class SpeedTester(private val baseUrl: String = DEFAULT_URL) {
 
     private fun naiveMbps(bytes: Long, seconds: Double): Double = bitsPerSecond(bytes, seconds.coerceAtLeast(MIN_ELAPSED))
 
-    private companion object {
-        const val DEFAULT_URL = "https://speed.cloudflare.com"
+    companion object {
+        private const val DEFAULT_URL = "https://speed.cloudflare.com"
         const val STREAM_BYTES = 50_000_000
         const val CHUNK_BYTES = 512 * 1024
         const val DOWNLOAD_SECONDS = 8.0

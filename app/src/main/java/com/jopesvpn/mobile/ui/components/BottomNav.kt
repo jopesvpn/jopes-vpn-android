@@ -1,9 +1,17 @@
 package com.jopesvpn.mobile.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -26,10 +34,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -39,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import com.jopesvpn.mobile.ui.theme.GlassState
 import com.jopesvpn.mobile.ui.theme.JopesColors
 import com.jopesvpn.mobile.ui.theme.glass
+import kotlinx.coroutines.launch
 
 enum class AppTab(val title: String, val icon: ImageVector) {
     Home("Главная", Icons.Rounded.Home),
@@ -59,20 +70,14 @@ fun BottomNav(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 18.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(
             modifier = Modifier
-                .glass(glass, RoundedCornerShape(32.dp), blurRadius = 22.dp)
-                .padding(horizontal = 8.dp, vertical = 8.dp)
-                .animateContentSize(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow,
-                    )
-                ),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                .glass(glass, RoundedCornerShape(30.dp), blurRadius = 24.dp)
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AppTab.entries.forEach { tab ->
@@ -80,7 +85,7 @@ fun BottomNav(
                     tab = tab,
                     selected = tab == selected,
                     onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        if (tab != selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSelect(tab)
                     },
                 )
@@ -91,24 +96,43 @@ fun BottomNav(
 
 @Composable
 private fun NavItem(tab: AppTab, selected: Boolean, onClick: () -> Unit) {
-    val background by animateFloatAsState(
-        targetValue = if (selected) 1f else 0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+    val scope = rememberCoroutineScope()
+    val scale = remember { Animatable(1f) }
+    val background by animateColorAsState(
+        targetValue = if (selected) Color.White else Color.Transparent,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "navBg",
     )
-    val iconTint = if (selected) Color(0xFF0A0A0A) else JopesColors.TextSecondary
+    val iconTint by animateColorAsState(
+        targetValue = if (selected) JopesColors.AccentInk else JopesColors.TextSecondary,
+        animationSpec = tween(180),
+        label = "navTint",
+    )
     val shape = RoundedCornerShape(24.dp)
     Row(
         modifier = Modifier
-            .height(48.dp)
+            .height(46.dp)
+            .graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+            }
             .clip(shape)
-            .background(if (background > 0.01f) Color.White.copy(alpha = background) else Color.Transparent)
+            .background(background)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = onClick,
+                onClick = {
+                    scope.launch {
+                        scale.animateTo(0.9f, tween(70))
+                        scale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
+                    }
+                    onClick()
+                },
             )
-            .padding(horizontal = if (selected) 16.dp else 12.dp),
+            .animateContentSize(
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+            )
+            .padding(horizontal = if (selected) 14.dp else 13.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -116,17 +140,28 @@ private fun NavItem(tab: AppTab, selected: Boolean, onClick: () -> Unit) {
             imageVector = tab.icon,
             contentDescription = tab.title,
             tint = iconTint,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(21.dp),
         )
-        if (selected) {
-            Box(Modifier.padding(start = 8.dp)) {
-                Text(
-                    text = tab.title,
-                    color = Color(0xFF0A0A0A),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                )
+        AnimatedContent(
+            targetState = selected,
+            transitionSpec = {
+                (fadeIn(tween(160)) + scaleIn(tween(200), initialScale = 0.8f))
+                    .togetherWith(fadeOut(tween(90)) + scaleOut(tween(90), targetScale = 0.8f))
+            },
+            label = "navLabel",
+        ) { active ->
+            if (active) {
+                Box(Modifier.padding(start = 6.dp)) {
+                    Text(
+                        text = tab.title,
+                        color = JopesColors.AccentInk,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+            } else {
+                Box(Modifier.size(0.dp))
             }
         }
     }

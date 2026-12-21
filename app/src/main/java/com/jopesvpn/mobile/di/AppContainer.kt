@@ -6,7 +6,7 @@ import com.jopesvpn.network.AppSettingsStore
 import com.jopesvpn.network.DeviceIdentity
 import com.jopesvpn.network.JopesApi
 import com.jopesvpn.network.SessionStore
-import com.jopesvpn.network.SpeedTester
+import com.jopesvpn.network.ServerSpeedTester
 import com.jopesvpn.network.UpdateManager
 import com.jopesvpn.subscription.SubscriptionParser
 import okhttp3.OkHttpClient
@@ -33,7 +33,12 @@ class AppContainer(context: Context) {
 
     val subscriptionParser: SubscriptionParser = SubscriptionParser()
 
-    val speedTester: SpeedTester = SpeedTester()
+    private val speedPort = java.util.concurrent.atomic.AtomicInteger(10820)
+
+    val speedTester: ServerSpeedTester = ServerSpeedTester(
+        assetPath = appContext.applicationInfo.nativeLibraryDir,
+        portProvider = { speedPort.getAndIncrement().let { port -> if (port > 10880) speedPort.set(10820); port } },
+    )
 
     val updateManager: UpdateManager = UpdateManager(appContext, BuildConfig.API_BASE_URL)
 }

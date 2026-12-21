@@ -256,6 +256,7 @@ fun HomeScreen(
                     servers = state.servers,
                     selectedIndex = state.selectedServer,
                     connectedName = if (isConnected) vpnState.serverName else null,
+                    pings = state.pings,
                     downMbps = vpnState.downMbps,
                     upMbps = vpnState.upMbps,
                     onSelect = onSelectServer,

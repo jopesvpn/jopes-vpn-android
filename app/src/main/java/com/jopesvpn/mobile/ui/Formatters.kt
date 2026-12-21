@@ -63,6 +63,80 @@ fun formatPlanTitle(title: String): String = title.substringBefore('·').trim().
 
 fun formatMbps(value: Double): String = String.format(Locale.US, "%.1f Мбит/с", value)
 
+fun formatFileSize(bytes: Long): String = when {
+    bytes <= 0 -> ""
+    bytes < 1024 -> "$bytes Б"
+    bytes < 1024 * 1024 -> String.format(Locale.US, "%.0f КБ", bytes / 1024.0)
+    else -> String.format(Locale.US, "%.1f МБ", bytes / (1024.0 * 1024.0))
+}
+
+fun daysUntil(iso: String?): Int? {
+    if (iso.isNullOrBlank() || iso.startsWith("2099")) return null
+    return runCatching {
+        val parser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+        val date = parser.parse(iso.take(19)) ?: return null
+        val diff = date.time - System.currentTimeMillis()
+        kotlin.math.ceil(diff / 86_400_000.0).toInt().coerceAtLeast(0)
+    }.getOrNull()
+}
+
+data class UpdateSection(val title: String, val bullets: List<String>)
+
+data class UpdateReport(
+    val date: String?,
+    val sizeBytes: Long?,
+    val sections: List<UpdateSection>,
+)
+
+fun parseUpdateReport(notes: String): UpdateReport {
+    val normalized = notes.replace("\r\n", "\n").trim()
+    if (normalized.isEmpty()) return UpdateReport(null, null, emptyList())
+    val lines = normalized.lines()
+    val date = lines.firstOrNull { it.trim().startsWith("Дата:") }
+        ?.substringAfter("Дата:")?.trim()?.takeIf { it.isNotBlank() }
+    val sizeBytes = Regex("app-arm64-v8a-release\\.apk[^\\n]*\\|\\s*([\\d\\s]+?)\\s*Б")
+        .find(normalized)
+        ?.groupValues?.getOrNull(1)
+        ?.filter { it.isDigit() }
+        ?.toLongOrNull()
+    val sections = mutableListOf<UpdateSection>()
+    var title: String? = null
+    val bullets = mutableListOf<String>()
+    fun flush() {
+        val currentTitle = title
+        if (currentTitle != null && bullets.isNotEmpty()) {
+            sections += UpdateSection(currentTitle, bullets.toList())
+        }
+        bullets.clear()
+    }
+    for (line in lines) {
+        val trimmed = line.trim()
+        if (trimmed.startsWith("## ")) {
+            flush()
+            title = trimmed.removePrefix("## ").trim()
+            continue
+        }
+        if (title == null) continue
+        if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
+            val bullet = cleanMarkdown(trimmed.removePrefix("- ").removePrefix("* "))
+            if (bullet.isNotBlank()) bullets += bullet
+        }
+    }
+    flush()
+    val filtered = sections.filter { section ->
+        section.title.contains("измен", ignoreCase = true) ||
+            section.title.contains("нового", ignoreCase = true) ||
+            section.title.contains("changes", ignoreCase = true)
+    }
+    if (filtered.isNotEmpty()) return UpdateReport(date, sizeBytes, filtered)
+    val fallback = formatUpdateNotes(notes).lines().filter { it.isNotBlank() }
+    if (fallback.isEmpty()) return UpdateReport(date, sizeBytes, emptyList())
+    return UpdateReport(date, sizeBytes, listOf(UpdateSection("Изменения", fallback)))
+}
+
+private fun cleanMarkdown(line: String): String =
+    line.replace("`", "").replace(Regex("\\*\\*"), "").trim()
+
 fun formatUpdateNotes(notes: String): String {
     val normalized = notes.replace("\r\n", "\n").trim()
     if (normalized.isEmpty()) return ""
