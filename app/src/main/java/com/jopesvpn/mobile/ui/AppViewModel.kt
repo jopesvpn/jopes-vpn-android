@@ -22,16 +22,23 @@ import com.jopesvpn.subscription.pingPorts
 import com.jopesvpn.subscription.SubscriptionException
 import com.jopesvpn.subscription.SubscriptionParser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToInt
 
 @Immutable
 data class ServerSpeedResult(
@@ -75,6 +82,9 @@ data class AppUiState(
     val connectedServer: String? = null,
     val preferences: AppPreferences = AppPreferences(),
     val pings: Map<String, Int?> = emptyMap(),
+    val pingSamples: Map<String, List<Int>> = emptyMap(),
+    val pingUnreachable: Set<String> = emptySet(),
+    val pingRefreshing: Boolean = false,
     val speed: SpeedUiState = SpeedUiState(),
     val update: MobileWire.VersionDto? = null,
     val updateChecking: Boolean = false,
@@ -108,7 +118,13 @@ class AppViewModel(
     )
     val state: StateFlow<AppUiState> = _state.asStateFlow()
 
-    private var pingsJob: kotlinx.coroutines.Job? = null
+    private var pingsJob: Job? = null
+    private var activePingJob: Job? = null
+    private var idlePingJob: Job? = null
+    private var monitoring = false
+    private val pingSamples = mutableMapOf<String, MutableList<Int>>()
+    private val pingFailures = mutableMapOf<String, Int>()
+    private val probeLocks = ConcurrentHashMap<String, Mutex>()
 
     init {
         if (sessionStore.token != null) {
@@ -174,6 +190,8 @@ class AppViewModel(
                         plans = plans?.plans ?: it.plans,
                         botUrl = plans?.botUrl ?: subscription.botUrl ?: it.botUrl,
                         selectedServer = it.selectedServer.coerceIn(0, servers.lastIndex),
+                        pingSamples = it.pingSamples.filterKeys { name -> servers.any { server -> server.name == name } },
+                        pingUnreachable = it.pingUnreachable.filterTo(mutableSetOf()) { name -> servers.any { server -> server.name == name } },
                     )
                 }
             } catch (error: ApiException) {
@@ -216,7 +234,117 @@ class AppViewModel(
     }
 
     fun selectServer(index: Int) {
+        val servers = _state.value.servers
+        if (index !in servers.indices) return
         _state.update { it.copy(selectedServer = index) }
+        if (monitoring) {
+            restartActivePing()
+            restartIdlePing()
+        }
+    }
+
+    fun pickFastestServer(): Int? {
+        val current = _state.value
+        val best = current.servers.withIndex()
+            .filter { (_, server) -> current.pings[server.name] != null && server.name !in current.pingUnreachable }
+            .minByOrNull { (_, server) -> current.pings[server.name] ?: Int.MAX_VALUE }
+            ?.index ?: return null
+        selectServer(best)
+        return best
+    }
+
+    fun startPingMonitoring() {
+        if (monitoring) return
+        monitoring = true
+        restartActivePing()
+        restartIdlePing()
+    }
+
+    fun stopPingMonitoring() {
+        monitoring = false
+        activePingJob?.cancel()
+        activePingJob = null
+        idlePingJob?.cancel()
+        idlePingJob = null
+    }
+
+    private fun restartActivePing() {
+        activePingJob?.cancel()
+        activePingJob = viewModelScope.launch {
+            while (isActive) {
+                val server = _state.value.servers.getOrNull(_state.value.selectedServer)
+                if (server == null) {
+                    delay(ACTIVE_PING_INTERVAL_MS)
+                    continue
+                }
+                val ms = probeLocked(server)
+                recordPing(server.name, ms, active = true)
+                delay(ACTIVE_PING_INTERVAL_MS)
+            }
+        }
+    }
+
+    private fun restartIdlePing() {
+        idlePingJob?.cancel()
+        idlePingJob = viewModelScope.launch {
+            while (isActive) {
+                val current = _state.value
+                val selectedIndex = current.selectedServer
+                val others = current.servers.withIndex()
+                    .filter { it.index != selectedIndex }
+                    .map { it.value }
+                if (others.isNotEmpty()) {
+                    others.map { server ->
+                        async(Dispatchers.IO) { server.name to probeLocked(server) }
+                    }.awaitAll().forEach { (name, ms) -> recordPing(name, ms, active = false) }
+                }
+                delay(IDLE_PING_INTERVAL_MS)
+            }
+        }
+    }
+
+    private fun recordPing(name: String, ms: Int?, active: Boolean) {
+        val samples = pingSamples.getOrPut(name) { mutableListOf() }
+        if (ms != null) {
+            samples += ms
+            if (samples.size > MAX_PING_SAMPLES) samples.removeAt(0)
+            pingFailures[name] = 0
+        } else {
+            pingFailures[name] = (pingFailures[name] ?: 0) + 1
+        }
+        val failures = pingFailures[name] ?: 0
+        val unreachable = failures >= UNREACHABLE_FAILURES
+        val window = if (active) samples.takeLast(SMOOTH_WINDOW) else samples.takeLast(1)
+        val smoothed = if (window.isNotEmpty() && !unreachable) window.average().roundToInt() else null
+        _state.update { state ->
+            val pings = when {
+                unreachable -> state.pings + (name to null)
+                smoothed != null -> state.pings + (name to smoothed)
+                else -> state.pings
+            }
+            state.copy(
+                pings = pings,
+                pingSamples = state.pingSamples + (name to samples.toList()),
+                pingUnreachable = if (unreachable) state.pingUnreachable + name else state.pingUnreachable - name,
+            )
+        }
+    }
+
+    private suspend fun probeLocked(server: ServerProfile): Int? =
+        probeLocks.getOrPut(server.name) { Mutex() }.withLock { probe(server) }
+
+    private suspend fun probe(server: ServerProfile): Int? = withContext(Dispatchers.IO) {
+        for (port in server.pingPorts()) {
+            val started = System.nanoTime()
+            val result = runCatching {
+                Socket().use { socket ->
+                    socket.connect(InetSocketAddress(server.address, port), PING_TIMEOUT_MS)
+                }
+                ((System.nanoTime() - started) / 1_000_000L).toInt()
+            }.getOrNull()
+            if (result != null) return@withContext result
+        }
+        null
     }
 
     fun markConnected(serverName: String?) {
@@ -282,7 +410,7 @@ class AppViewModel(
                         kotlinx.serialization.json.JsonObject.serializer(),
                         server.outbound,
                     )
-                    val result = speedTester.measure(json) { progress ->
+                    val outcome = speedTester.measure(json) { progress ->
                         _state.update { current ->
                             current.copy(
                                 speed = current.speed.copy(
@@ -296,11 +424,12 @@ class AppViewModel(
                             )
                         }
                     }
+                    val result = outcome.result
                     _state.update { current ->
                         val updated = current.speed.results.map {
                             if (it.serverIndex != index) it
                             else if (result == null) {
-                                it.copy(status = "Недоступен", failed = true)
+                                it.copy(status = outcome.error ?: "Сервер недоступен", failed = true)
                             } else {
                                 it.copy(
                                     pingMs = result.pingMs,
@@ -349,30 +478,21 @@ class AppViewModel(
 
     fun measurePings() {
         val servers = _state.value.servers
-        if (servers.isEmpty()) return
+        if (servers.isEmpty() || _state.value.pingRefreshing) return
         pingsJob?.cancel()
         pingsJob = viewModelScope.launch {
-            val measured = servers.map { server ->
-                async(Dispatchers.IO) {
-                    server.name to ping(server)
+            _state.update { it.copy(pingRefreshing = true) }
+            try {
+                val selectedIndex = _state.value.selectedServer
+                servers.mapIndexed { index, server ->
+                    async(Dispatchers.IO) { index to (server.name to probeLocked(server)) }
+                }.awaitAll().forEach { (index, pair) ->
+                    recordPing(pair.first, pair.second, active = index == selectedIndex)
                 }
-            }.awaitAll().toMap()
-            _state.update { it.copy(pings = measured) }
+            } finally {
+                _state.update { it.copy(pingRefreshing = false) }
+            }
         }
-    }
-
-    private suspend fun ping(server: ServerProfile): Int? = withContext(Dispatchers.IO) {
-        for (port in server.pingPorts()) {
-            val started = System.nanoTime()
-            val result = runCatching {
-                Socket().use { socket ->
-                    socket.connect(InetSocketAddress(server.address, port), 1500)
-                }
-                ((System.nanoTime() - started) / 1_000_000L).toInt()
-            }.getOrNull()
-            if (result != null) return@withContext result
-        }
-        null
     }
 
     fun checkUpdate(silent: Boolean = false) {
@@ -479,6 +599,15 @@ class AppViewModel(
                 preferences = settingsStore.preferences.value,
             )
         }
+    }
+
+    private companion object {
+        const val ACTIVE_PING_INTERVAL_MS = 2500L
+        const val IDLE_PING_INTERVAL_MS = 12000L
+        const val PING_TIMEOUT_MS = 1800
+        const val MAX_PING_SAMPLES = 20
+        const val SMOOTH_WINDOW = 4
+        const val UNREACHABLE_FAILURES = 3
     }
 
     private fun friendly(error: ApiException): String = when (error.status) {

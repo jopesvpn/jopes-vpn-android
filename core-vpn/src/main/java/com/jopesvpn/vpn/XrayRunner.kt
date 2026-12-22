@@ -1,8 +1,12 @@
 package com.jopesvpn.vpn
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import java.net.InetSocketAddress
+import java.net.Socket
 
 object XrayRunner {
     private val mutex = Mutex()
@@ -27,12 +31,29 @@ object XrayRunner {
         }.getOrDefault(false)
         if (!ok) return@withLock null
         try {
+            if (!awaitSocks(socksPort)) return@withLock null
             block()
         } finally {
             if (started) {
                 started = false
                 runCatching { core.stop() }
+                withContext(Dispatchers.IO) { kotlinx.coroutines.delay(120L) }
             }
         }
+    }
+
+    private suspend fun awaitSocks(port: Int): Boolean = withContext(Dispatchers.IO) {
+        val deadline = System.currentTimeMillis() + 4000L
+        while (System.currentTimeMillis() < deadline) {
+            val connected = runCatching {
+                Socket().use { socket ->
+                    socket.connect(InetSocketAddress("127.0.0.1", port), 200)
+                }
+                true
+            }.getOrDefault(false)
+            if (connected) return@withContext true
+            kotlinx.coroutines.delay(80L)
+        }
+        false
     }
 }

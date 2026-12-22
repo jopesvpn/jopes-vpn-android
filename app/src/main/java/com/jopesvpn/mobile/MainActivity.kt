@@ -25,6 +25,8 @@ import com.jopesvpn.mobile.ui.AppShell
 import com.jopesvpn.mobile.ui.AppViewModel
 import com.jopesvpn.mobile.ui.LoginScreen
 import com.jopesvpn.mobile.ui.theme.JopesTheme
+import com.jopesvpn.network.ConnectionStore
+import com.jopesvpn.network.SavedConnection
 import com.jopesvpn.network.SplitTunnelMode
 import com.jopesvpn.vpn.JopesVpnService
 import com.jopesvpn.mobile.JopesApp
@@ -119,6 +121,7 @@ class MainActivity : ComponentActivity() {
         splitMode: String = JopesVpnService.SPLIT_ALL,
         splitPackages: Set<String> = emptySet(),
     ) {
+        ConnectionStore(this).save(SavedConnection(outbound, name, dns, splitMode, splitPackages))
         JopesVpnService.start(this, outbound, name, dns, splitMode, splitPackages)
     }
 }
@@ -173,18 +176,25 @@ private fun JopesRoot(
             onRequestOverlay = { openOverlaySettings(context) },
             onRefresh = viewModel::refresh,
             onSelectServer = viewModel::selectServer,
+            onPickFastest = viewModel::pickFastestServer,
             onSetSplitMode = viewModel::setSplitMode,
             onSetSplitPackages = viewModel::setSplitPackages,
             onSetCustomDns = viewModel::setCustomDns,
             onSetAutoRefresh = viewModel::setAutoRefresh,
             onMeasureSpeed = viewModel::measureSpeed,
             onMeasurePings = viewModel::measurePings,
+            onPingMonitoring = { active ->
+                if (active) viewModel.startPingMonitoring() else viewModel.stopPingMonitoring()
+            },
             onCheckUpdate = { viewModel.checkUpdate() },
             onDownloadUpdate = viewModel::downloadUpdate,
             onInstallUpdate = viewModel::installUpdate,
             onRequestInstallPermission = { viewModel.requestInstallPermission(context) },
             onDismissUpdate = viewModel::dismissUpdate,
-            onLogout = viewModel::logout,
+            onLogout = {
+                JopesVpnService.stop(context)
+                viewModel.logout()
+            },
         )
     } else {
         LoginScreen(

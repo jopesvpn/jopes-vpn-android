@@ -1,9 +1,13 @@
 package com.jopesvpn.mobile.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +29,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -32,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,21 +51,27 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.jopesvpn.mobile.BuildConfig
 import com.jopesvpn.mobile.ui.AppUiState
 import com.jopesvpn.mobile.ui.formatBytes
-import com.jopesvpn.mobile.ui.formatExpiry
 import com.jopesvpn.mobile.ui.formatPlanTitle
 import com.jopesvpn.mobile.ui.statusLabel
 import com.jopesvpn.mobile.ui.theme.GlassState
 import com.jopesvpn.mobile.ui.theme.JopesColors
 import com.jopesvpn.mobile.ui.theme.glass
+import com.jopesvpn.vpn.JopesVpnService
+import com.jopesvpn.subscription.country
+import com.jopesvpn.subscription.protocolLabel
+import kotlinx.coroutines.launch
 
 private const val BOT_URL = "https://t.me/JopesVPNBot?start=cabinet"
+private const val SHOW_REVIEW_ROW = false
 
 @Composable
 fun SettingsScreen(
     state: AppUiState,
+    vpnState: JopesVpnService.VpnState,
     glass: GlassState,
     onOpenSubscription: () -> Unit,
     onOpenSplitTunnel: () -> Unit,
@@ -71,8 +83,9 @@ fun SettingsScreen(
 ) {
     var dnsExpanded by remember { mutableStateOf(false) }
     var dnsDraft by remember(state.preferences.customDns) { mutableStateOf(state.preferences.customDns) }
-    val subscription = state.subscription
+    var copiedDiagnostics by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     Column(
         modifier = modifier
@@ -93,20 +106,31 @@ fun SettingsScreen(
 
         AccountCard(state = state, glass = glass, onClick = onOpenSubscription)
 
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(22.dp))
         GroupTitle("Подключение")
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(JopesColors.Surface),
-        ) {
+        SettingsGroup {
             SettingRow(
                 title = "Раздельное туннелирование",
                 subtitle = splitModeSubtitle(state.preferences.splitMode, state.preferences.splitPackages.size),
                 onClick = onOpenSplitTunnel,
             )
             Divider()
+            SettingRow(
+                title = "Kill Switch / Always-on VPN",
+                subtitle = if (vpnState.active) "VPN активен · системные настройки" else "Always-on и блокировка трафика",
+                onClick = { openVpnSettings(context) },
+            )
+            Divider()
+            SettingRow(
+                title = "Автообновление подписки",
+                subtitle = if (state.preferences.autoRefresh) "Включено" else "Выключено",
+                onClick = { onSetAutoRefresh(!state.preferences.autoRefresh) },
+            )
+        }
+
+        Spacer(Modifier.height(22.dp))
+        GroupTitle("Маршрутизация")
+        SettingsGroup {
             SettingRow(
                 title = "DNS-сервер",
                 subtitle = state.preferences.customDns.ifBlank { "Авто" },
@@ -157,22 +181,11 @@ fun SettingsScreen(
                     }
                 }
             }
-            Divider()
-            SettingRow(
-                title = "Автообновление подписки",
-                subtitle = if (state.preferences.autoRefresh) "Включено" else "Выключено",
-                onClick = { onSetAutoRefresh(!state.preferences.autoRefresh) },
-            )
         }
 
-        Spacer(Modifier.height(20.dp))
-        GroupTitle("Приложение")
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(JopesColors.Surface),
-        ) {
+        Spacer(Modifier.height(22.dp))
+        GroupTitle("Приложение и поддержка")
+        SettingsGroup {
             SettingRow(
                 title = "Проверить обновления",
                 subtitle = updateSubtitle(state),
@@ -180,8 +193,35 @@ fun SettingsScreen(
             )
             Divider()
             SettingRow(
-                title = "Оценить приложение",
-                subtitle = "Написать отзыв",
+                title = if (copiedDiagnostics) "Диагностика скопирована" else "Скопировать диагностику",
+                subtitle = "Версия, Android, сервер и маршрутизация",
+                onClick = {
+                    val text = buildDiagnostics(state, vpnState)
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Jopes VPN diagnostics", text))
+                    scope.launch {
+                        copiedDiagnostics = true
+                        kotlinx.coroutines.delay(1600)
+                        copiedDiagnostics = false
+                    }
+                },
+            )
+            Divider()
+            if (SHOW_REVIEW_ROW) {
+                SettingRow(
+                    title = "Оценить приложение",
+                    subtitle = "Написать отзыв",
+                    onClick = {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(BOT_URL))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        runCatching { context.startActivity(intent) }
+                    },
+                )
+                Divider()
+            }
+            SettingRow(
+                title = "Telegram-бот",
+                subtitle = "Поддержка и продление",
                 onClick = {
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(BOT_URL))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -206,6 +246,31 @@ fun SettingsScreen(
         )
         Spacer(Modifier.height(120.dp))
     }
+}
+
+private fun openVpnSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }
+}
+
+private fun buildDiagnostics(state: AppUiState, vpnState: JopesVpnService.VpnState): String {
+    val server = state.servers.firstOrNull { it.name == vpnState.serverName }
+        ?: state.servers.getOrNull(state.selectedServer)
+    val routing = when (state.preferences.splitMode.name) {
+        "ONLY_SELECTED" -> "ONLY_SELECTED (${state.preferences.splitPackages.size})"
+        "EXCLUDE_SELECTED" -> "EXCLUDE_SELECTED (${state.preferences.splitPackages.size})"
+        else -> "ALL"
+    }
+    return buildString {
+        appendLine("Jopes VPN ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        appendLine("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+        appendLine("Устройство: ${Build.MANUFACTURER} ${Build.MODEL}")
+        appendLine("VPN: ${if (vpnState.active) "подключён" else "отключён"}")
+        appendLine("Сервер: ${server?.country() ?: "—"} · ${server?.protocolLabel() ?: "—"}")
+        appendLine("Маршрутизация: $routing")
+        appendLine("DNS: ${state.preferences.customDns.ifBlank { "авто" }}")
+        appendLine("Последняя ошибка: ${vpnState.error ?: state.error ?: "нет"}")
+    }.trim()
 }
 
 @Composable
@@ -265,10 +330,8 @@ private fun AccountCard(state: AppUiState, glass: GlassState, onClick: () -> Uni
                 val remaining = (limit - subscription.usedBytes).coerceAtLeast(0)
                 "Осталось ${formatBytes(remaining)} из ${formatBytes(limit)}"
             } else null
-            val expiry = formatExpiry(subscription.expiresAt)?.let { "до $it" }
             val parts = listOfNotNull(
                 traffic,
-                expiry,
                 statusLabel(subscription.status).takeIf { subscription.status.uppercase() != "ACTIVE" },
             )
             Text(
@@ -304,10 +367,22 @@ private fun updateSubtitle(state: AppUiState): String {
 private fun GroupTitle(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelMedium,
+        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
         color = JopesColors.TextSecondary,
         modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
     )
+}
+
+@Composable
+private fun SettingsGroup(content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(JopesColors.Surface),
+    ) {
+        content()
+    }
 }
 
 @Composable
@@ -352,7 +427,7 @@ private fun SettingRow(
             }
         }
         Icon(
-            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
             contentDescription = null,
             tint = JopesColors.TextSecondary.copy(alpha = 0.7f),
             modifier = Modifier.size(20.dp),

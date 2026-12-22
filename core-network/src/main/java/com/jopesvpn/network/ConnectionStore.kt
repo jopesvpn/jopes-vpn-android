@@ -1,0 +1,46 @@
+package com.jopesvpn.network
+
+import android.content.Context
+
+data class SavedConnection(
+    val outbound: String,
+    val serverName: String,
+    val dns: String,
+    val splitMode: String,
+    val splitPackages: Set<String>,
+)
+
+class ConnectionStore(context: Context) {
+    private val prefs = context.applicationContext
+        .getSharedPreferences("jopes_connection", Context.MODE_PRIVATE)
+
+    fun save(connection: SavedConnection) {
+        prefs.edit()
+            .putString(KEY_OUTBOUND, connection.outbound)
+            .putString(KEY_NAME, connection.serverName)
+            .putString(KEY_DNS, connection.dns)
+            .putString(KEY_SPLIT_MODE, connection.splitMode)
+            .putStringSet(KEY_SPLIT_PACKAGES, connection.splitPackages)
+            .apply()
+    }
+
+    fun load(): SavedConnection? {
+        val outbound = prefs.getString(KEY_OUTBOUND, null)?.takeIf { it.isNotBlank() } ?: return null
+        val name = prefs.getString(KEY_NAME, "").orEmpty()
+        return SavedConnection(
+            outbound = outbound,
+            serverName = name,
+            dns = prefs.getString(KEY_DNS, "").orEmpty(),
+            splitMode = prefs.getString(KEY_SPLIT_MODE, "ALL") ?: "ALL",
+            splitPackages = prefs.getStringSet(KEY_SPLIT_PACKAGES, emptySet()).orEmpty().toSet(),
+        )
+    }
+
+    private companion object {
+        const val KEY_OUTBOUND = "outbound"
+        const val KEY_NAME = "name"
+        const val KEY_DNS = "dns"
+        const val KEY_SPLIT_MODE = "split_mode"
+        const val KEY_SPLIT_PACKAGES = "split_packages"
+    }
+}

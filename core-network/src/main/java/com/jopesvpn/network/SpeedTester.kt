@@ -29,15 +29,17 @@ data class SpeedResult(
 
 class SpeedTester(
     private val baseUrl: String = DEFAULT_URL,
+    private val fallbackUrl: String = FALLBACK_URL,
     proxyPort: Int? = null,
     private val downloadSeconds: Double = 2.5,
     private val uploadSeconds: Double = 2.0,
 ) {
     private val client = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .writeTimeout(20, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(false)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(9, TimeUnit.SECONDS)
+        .writeTimeout(9, TimeUnit.SECONDS)
+        .callTimeout(14, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .apply {
             if (proxyPort != null) {
                 proxy(java.net.Proxy(java.net.Proxy.Type.SOCKS, java.net.InetSocketAddress("127.0.0.1", proxyPort)))
@@ -45,14 +47,28 @@ class SpeedTester(
         }
         .build()
 
+    private var endpoint = baseUrl
+
     suspend fun measure(onProgress: suspend (SpeedProgress) -> Unit = {}): SpeedResult =
         withContext(Dispatchers.IO) {
-            val ping = measurePing(onProgress)
-            val download = measureDownload(ping, onProgress)
-            val upload = measureUpload(ping, download, onProgress)
-            onProgress(SpeedProgress(SpeedPhase.Done, 1f, ping, download, upload))
-            SpeedResult(ping, download, upload)
+            try {
+                measureOn(baseUrl, onProgress)
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (primary: Exception) {
+                if (fallbackUrl == baseUrl) throw primary
+                measureOn(fallbackUrl, onProgress)
+            }
         }
+
+    private suspend fun measureOn(url: String, onProgress: suspend (SpeedProgress) -> Unit): SpeedResult {
+        endpoint = url.trimEnd('/')
+        val ping = measurePing(onProgress)
+        val download = measureDownload(ping, onProgress)
+        val upload = measureUpload(ping, download, onProgress)
+        onProgress(SpeedProgress(SpeedPhase.Done, 1f, ping, download, upload))
+        return SpeedResult(ping, download, upload)
+    }
 
     private suspend fun measurePing(onProgress: suspend (SpeedProgress) -> Unit): Int {
         onProgress(SpeedProgress(SpeedPhase.Ping, 0f))
@@ -61,7 +77,7 @@ class SpeedTester(
             coroutineContext.ensureActive()
             val started = System.nanoTime()
             runCatching {
-                val request = Request.Builder().url("$baseUrl/__down?bytes=1").get().build()
+                val request = Request.Builder().url("$endpoint/__down?bytes=1").get().build()
                 client.newCall(request).execute().use { it.body?.bytes() }
             }
             samples += (System.nanoTime() - started) / 1_000_000L
@@ -81,7 +97,7 @@ class SpeedTester(
         while (!done) {
             coroutineContext.ensureActive()
             val request = Request.Builder()
-                .url("$baseUrl/__down?bytes=$STREAM_BYTES")
+                .url("$endpoint/__down?bytes=$STREAM_BYTES")
                 .get()
                 .build()
             client.newCall(request).execute().use { response ->
@@ -133,7 +149,7 @@ class SpeedTester(
         while (true) {
             coroutineContext.ensureActive()
             val request = Request.Builder()
-                .url("$baseUrl/__up")
+                .url("$endpoint/__up")
                 .post(chunk.toRequestBody(OCTET))
                 .build()
             client.newCall(request).execute().use { response ->
@@ -178,6 +194,7 @@ class SpeedTester(
 
     companion object {
         private const val DEFAULT_URL = "https://speed.cloudflare.com"
+        private const val FALLBACK_URL = "http://speed.cloudflare.com"
         const val STREAM_BYTES = 50_000_000
         const val CHUNK_BYTES = 512 * 1024
         const val DOWNLOAD_SECONDS = 8.0

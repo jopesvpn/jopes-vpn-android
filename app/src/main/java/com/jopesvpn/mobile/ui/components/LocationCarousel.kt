@@ -62,6 +62,7 @@ fun LocationCarousel(
     selectedIndex: Int,
     connectedName: String?,
     pings: Map<String, Int?>,
+    unreachable: Set<String> = emptySet(),
     downMbps: Double,
     upMbps: Double,
     onSelect: (Int) -> Unit,
@@ -110,6 +111,7 @@ fun LocationCarousel(
                 active = isActive || isConnected,
                 connected = isConnected,
                 ping = pings[server.name],
+                unreachable = server.name in unreachable,
                 downMbps = downMbps,
                 upMbps = upMbps,
                 distanceFraction = distanceFraction,
@@ -125,6 +127,7 @@ private fun LocationCard(
     active: Boolean,
     connected: Boolean,
     ping: Int?,
+    unreachable: Boolean,
     downMbps: Double,
     upMbps: Double,
     distanceFraction: Float,
@@ -139,8 +142,10 @@ private fun LocationCard(
     )
     val elevation by animateDpAsState(if (active) 10.dp else 0.dp, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow), label = "cardElevation")
     val pingColor = when {
+        unreachable -> JopesColors.Error
         ping == null -> JopesColors.TextSecondary
-        ping <= 150 -> JopesColors.Success
+        ping <= 80 -> JopesColors.Success
+        ping <= 160 -> JopesColors.Warning
         else -> JopesColors.Error
     }
     val showLive = active && (downMbps > 0.0 || upMbps > 0.0)
@@ -216,7 +221,7 @@ private fun LocationCard(
                 Spacer(Modifier.size(5.dp))
                 Text(
                     text = when {
-                        connected -> "Активен"
+                        unreachable -> "Нет ответа"
                         ping != null -> "$ping мс"
                         else -> "Пинг…"
                     },

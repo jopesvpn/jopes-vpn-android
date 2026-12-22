@@ -78,6 +78,7 @@ class AppShellUiTest {
                         onRequestOverlay = {},
                         onRefresh = {},
                         onSelectServer = {},
+                        onPickFastest = { null },
                         onSetSplitMode = {},
                         onSetSplitPackages = {},
                         onReconnect = {},
@@ -85,6 +86,7 @@ class AppShellUiTest {
                         onSetAutoRefresh = {},
                         onMeasureSpeed = {},
                         onMeasurePings = {},
+                        onPingMonitoring = {},
                         onCheckUpdate = {},
                         onDownloadUpdate = {},
                         onInstallUpdate = {},
@@ -110,8 +112,8 @@ class AppShellUiTest {
         setShell(state())
         compose.onNodeWithText("PREMIUM").performClick()
         compose.onNodeWithText("Активна").assertIsDisplayed()
-        compose.onNodeWithText("Обновить подписку").assertIsDisplayed()
-        compose.onNodeWithText("Продление").assertIsDisplayed()
+        compose.onNodeWithText("Копировать ссылку").assertIsDisplayed()
+        compose.onNodeWithText("МЫ В СОЦСЕТЯХ").assertIsDisplayed()
     }
 
     @Test

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -25,7 +26,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,7 +50,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.jopesvpn.mobile.ui.AppUiState
 import com.jopesvpn.mobile.ui.components.ServerFlag
 import com.jopesvpn.mobile.ui.components.ServerSkeletonList
@@ -65,15 +68,17 @@ fun ServersScreen(
     state: AppUiState,
     glass: GlassState,
     onSelect: (Int) -> Unit,
+    onPickFastest: () -> Unit,
+    onRefreshPings: () -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var query by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf("Все") }
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf("Все") }
     val indexed = remember(state.servers) {
         state.servers.withIndex().map { it.index to it.value }
     }
-    val filtered = remember(state.servers, query, filter, state.pings) {
+    val filtered = remember(state.servers, query, filter, state.pings, state.pingUnreachable) {
         val searched = ServerFilter(state.servers).search(query)
         val pool = searched.mapIndexed { searchIndex, server ->
             val original = indexed.firstOrNull { it.second == server }?.first ?: searchIndex
@@ -82,7 +87,7 @@ fun ServersScreen(
         val selected = when (filter) {
             "Быстрые" -> pool.filter { (_, server) ->
                 val ping = state.pings[server.name]
-                ping != null && ping <= 150
+                ping != null && ping <= 150 && server.name !in state.pingUnreachable
             }
             "Швеция", "Россия" -> pool.filter { (_, server) ->
                 server.name.contains(filter, ignoreCase = true) || server.country() == filter
@@ -91,7 +96,7 @@ fun ServersScreen(
         }
         selected.sortedWith(
             compareBy<Pair<Int, ServerProfile>>(
-                { (_, server) -> !isGreenPing(state.pings[server.name]) },
+                { (_, server) -> server.name in state.pingUnreachable || !isGreenPing(state.pings[server.name]) },
                 { (_, server) -> state.pings[server.name] ?: Int.MAX_VALUE },
             )
         )
@@ -102,14 +107,57 @@ fun ServersScreen(
             .fillMaxSize()
             .background(JopesColors.Background)
             .statusBarsPadding()
+            .navigationBarsPadding()
             .padding(horizontal = 20.dp),
     ) {
         Spacer(Modifier.height(12.dp))
-        Text(
-            text = "Выбор сервера",
-            style = MaterialTheme.typography.headlineMedium,
-            color = JopesColors.TextPrimary,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Выбор сервера",
+                style = MaterialTheme.typography.headlineMedium,
+                color = JopesColors.TextPrimary,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Авто",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = JopesColors.AccentStart,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(JopesColors.SurfaceRaised)
+                        .clickable(onClick = onPickFastest)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+                Spacer(Modifier.size(8.dp))
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(JopesColors.SurfaceRaised)
+                        .clickable(enabled = !state.pingRefreshing, onClick = onRefreshPings),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (state.pingRefreshing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = JopesColors.AccentStart,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Обновить пинг",
+                            tint = JopesColors.TextPrimary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(14.dp))
         SearchField(value = query, onValueChange = { query = it })
         Spacer(Modifier.height(12.dp))
@@ -152,6 +200,7 @@ fun ServersScreen(
                         server = server,
                         selected = originalIndex == state.selectedServer,
                         ping = state.pings[server.name],
+                        unreachable = server.name in state.pingUnreachable,
                         index = index,
                         onClick = { onSelect(originalIndex) },
                     )
@@ -239,11 +288,19 @@ private fun ServerCard(
     server: ServerProfile,
     selected: Boolean,
     ping: Int?,
+    unreachable: Boolean,
     index: Int,
     onClick: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(18.dp)
+    val pingColor = when {
+        unreachable -> JopesColors.Error
+        ping == null -> JopesColors.TextSecondary
+        ping <= 80 -> JopesColors.Success
+        ping <= 160 -> JopesColors.Warning
+        else -> JopesColors.Error
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -275,7 +332,7 @@ private fun ServerCard(
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = cardSubtitle(server, ping),
+                text = cardSubtitle(server, ping, unreachable),
                 style = TabularNumbers.merge(MaterialTheme.typography.bodySmall.copy(color = JopesColors.TextSecondary)),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -284,24 +341,22 @@ private fun ServerCard(
         Spacer(Modifier.size(8.dp))
         Box(
             modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onClick),
+                .size(42.dp)
+                .clip(CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            val green = isGreenPing(ping)
             Box(
                 modifier = Modifier
                     .size(26.dp)
                     .clip(CircleShape)
-                    .background(if (green) JopesColors.Success.copy(alpha = 0.16f) else JopesColors.Error.copy(alpha = 0.16f)),
+                    .background(pingColor.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
                     modifier = Modifier
-                        .size(11.dp)
+                        .size(10.dp)
                         .clip(CircleShape)
-                        .background(if (green) JopesColors.Success else JopesColors.Error),
+                        .background(pingColor),
                 )
             }
         }
@@ -316,9 +371,13 @@ private fun cardTitle(server: ServerProfile, index: Int): String {
     return base + suffix
 }
 
-private fun cardSubtitle(server: ServerProfile, ping: Int?): String {
+private fun cardSubtitle(server: ServerProfile, ping: Int?, unreachable: Boolean): String {
     val protocol = server.protocolLabel()
-    return if (ping != null) "$protocol · $ping мс" else protocol
+    return when {
+        unreachable -> "$protocol · нет ответа"
+        ping != null -> "$protocol · $ping мс"
+        else -> "$protocol · проверка…"
+    }
 }
 
 @Composable

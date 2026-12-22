@@ -235,37 +235,29 @@ fun SpeedScreen(
             )
         }
 
-        AnimatedContent(
-            targetState = speed.running,
-            transitionSpec = {
-                (fadeIn(tween(200))).togetherWith(fadeOut(tween(120)))
-            },
-            label = "speedButton",
-        ) { running ->
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(if (running) SolidColor(JopesColors.SurfaceRaised) else JopesColors.ButtonGradient)
-                    .clickable(enabled = !running, onClick = onStart),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (running) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(22.dp),
-                        strokeWidth = 2.5.dp,
-                        color = JopesColors.TextSecondary,
-                    )
-                } else {
-                    Text(
-                        text = if (sortedResults.isEmpty()) "Проверить все серверы" else "Повторить проверку",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                    )
-                }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(if (speed.running) SolidColor(JopesColors.SurfaceRaised) else JopesColors.ButtonGradient)
+                .clickable(enabled = !speed.running, onClick = onStart),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (speed.running) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(22.dp),
+                    strokeWidth = 2.5.dp,
+                    color = JopesColors.TextSecondary,
+                )
+            } else {
+                Text(
+                    text = if (sortedResults.isEmpty()) "Проверить все серверы" else "Повторить проверку",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                )
             }
         }
         Spacer(Modifier.height(22.dp))
@@ -481,9 +473,11 @@ private fun ResultRow(
         Spacer(Modifier.size(8.dp))
         when {
             result.failed -> Text(
-                text = "Недоступен",
+                text = result.status.ifBlank { "Недоступен" },
                 style = MaterialTheme.typography.labelSmall,
                 color = JopesColors.Error,
+                maxLines = 2,
+                textAlign = androidx.compose.ui.text.style.TextAlign.End,
             )
             result.status == "Ожидание" -> Text(
                 text = "В очереди",
