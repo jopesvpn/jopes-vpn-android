@@ -51,14 +51,18 @@ class SpeedTester(
 
     suspend fun measure(onProgress: suspend (SpeedProgress) -> Unit = {}): SpeedResult =
         withContext(Dispatchers.IO) {
-            try {
-                measureOn(baseUrl, onProgress)
-            } catch (error: kotlinx.coroutines.CancellationException) {
-                throw error
-            } catch (primary: Exception) {
-                if (fallbackUrl == baseUrl) throw primary
-                measureOn(fallbackUrl, onProgress)
+            var lastError: Throwable? = null
+            repeat(2) {
+                try {
+                    return@withContext measureOn(baseUrl, onProgress)
+                } catch (error: kotlinx.coroutines.CancellationException) {
+                    throw error
+                } catch (primary: Exception) {
+                    lastError = primary
+                }
             }
+            if (fallbackUrl == baseUrl) throw lastError ?: IOException("Не удалось выполнить замер")
+            measureOn(fallbackUrl, onProgress)
         }
 
     private suspend fun measureOn(url: String, onProgress: suspend (SpeedProgress) -> Unit): SpeedResult {

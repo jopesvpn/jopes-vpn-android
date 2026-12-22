@@ -19,8 +19,12 @@ class ServerSpeedTester(
 ) {
     suspend fun measure(
         outboundJson: String,
+        activeProxyPort: Int? = null,
         onProgress: suspend (SpeedProgress) -> Unit = {},
     ): ServerSpeedOutcome = withContext(Dispatchers.IO) {
+        if (activeProxyPort != null) {
+            return@withContext runTester(activeProxyPort, onProgress)
+        }
         val port = portProvider()
         val outcome = XrayRunner.withCore(assetPath, outboundJson, port) {
             try {
@@ -36,6 +40,24 @@ class ServerSpeedTester(
             outcome.isSuccess -> ServerSpeedOutcome(result = outcome.getOrNull())
             else -> ServerSpeedOutcome(error = classify(outcome.exceptionOrNull()))
         }
+    }
+
+    private suspend fun runTester(
+        proxyPort: Int,
+        onProgress: suspend (SpeedProgress) -> Unit,
+    ): ServerSpeedOutcome {
+        var lastError: Throwable? = null
+        repeat(2) { attempt ->
+            try {
+                return ServerSpeedOutcome(result = SpeedTester(proxyPort = proxyPort).measure(onProgress))
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                lastError = error
+                if (attempt == 0) kotlinx.coroutines.delay(350L)
+            }
+        }
+        return ServerSpeedOutcome(error = classify(lastError))
     }
 
     private fun classify(error: Throwable?): String = when (error) {

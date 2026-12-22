@@ -55,7 +55,10 @@ import com.jopesvpn.mobile.ui.AppUiState
 import com.jopesvpn.mobile.ui.components.JopesLogo
 import com.jopesvpn.mobile.ui.components.LocationCarousel
 import com.jopesvpn.mobile.ui.components.PingSparkline
+import com.jopesvpn.mobile.ui.components.PulseDot
 import com.jopesvpn.mobile.ui.components.PowerButton
+import com.jopesvpn.mobile.ui.components.pingIsGood
+import com.jopesvpn.mobile.ui.components.pingStatusColor
 import com.jopesvpn.mobile.ui.formatDuration
 import com.jopesvpn.mobile.ui.formatMbps
 import com.jopesvpn.mobile.ui.formatPlanTitle
@@ -170,18 +173,15 @@ fun HomeScreen(
                         color = JopesColors.TextPrimary,
                     )
                     Spacer(Modifier.size(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(
-                                when (phase) {
-                                    ConnectionPhase.Connected -> JopesColors.Success
-                                    ConnectionPhase.Connecting -> JopesColors.Warning
-                                    ConnectionPhase.Error -> JopesColors.Error
-                                    ConnectionPhase.Disconnected -> JopesColors.TextSecondary
-                                }
-                            )
+                    PulseDot(
+                        color = when (phase) {
+                            ConnectionPhase.Connected -> JopesColors.Success
+                            ConnectionPhase.Connecting -> JopesColors.Warning
+                            ConnectionPhase.Error -> JopesColors.Error
+                            ConnectionPhase.Disconnected -> JopesColors.TextSecondary
+                        },
+                        size = 12.dp,
+                        pulsing = phase == ConnectionPhase.Connected || phase == ConnectionPhase.Connecting,
                     )
                 }
                 AccountPill(label = accountLabel, glass = glass, onClick = onOpenSubscription)
@@ -224,13 +224,12 @@ fun HomeScreen(
                         ConnectionPhase.Disconnected -> JopesColors.TextSecondary
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(color)
+                        PulseDot(
+                            color = color,
+                            size = 14.dp,
+                            pulsing = current != ConnectionPhase.Disconnected,
                         )
-                        Spacer(Modifier.size(7.dp))
+                        Spacer(Modifier.size(5.dp))
                         Text(
                             text = label,
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
@@ -384,7 +383,7 @@ private fun ActiveServerCard(
     upMbps: Double,
     onClick: () -> Unit,
 ) {
-    val pingColor = pingColor(ping, unreachable)
+    val pingColor = pingStatusColor(ping, unreachable)
     val shape = RoundedCornerShape(20.dp)
     Column(
         modifier = Modifier
@@ -411,7 +410,7 @@ private fun ActiveServerCard(
                     maxLines = 1,
                 )
             }
-            PingBadge(ping = ping, unreachable = unreachable)
+            PingBadge(ping = ping, unreachable = unreachable, pulsing = !unreachable && ping != null)
             Spacer(Modifier.width(10.dp))
             PingSparkline(samples = samples, color = pingColor, width = 64.dp, height = 24.dp)
         }
@@ -473,15 +472,15 @@ private fun IdleServerRow(server: ServerProfile, ping: Int?, onClick: () -> Unit
             Text(
                 text = "$ping мс",
                 style = TabularNumbers.merge(MaterialTheme.typography.labelSmall),
-                color = pingColor(ping, false),
+                color = pingStatusColor(ping, false),
             )
         }
     }
 }
 
 @Composable
-private fun PingBadge(ping: Int?, unreachable: Boolean) {
-    val color = pingColor(ping, unreachable)
+private fun PingBadge(ping: Int?, unreachable: Boolean, pulsing: Boolean) {
+    val color = pingStatusColor(ping, unreachable)
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
@@ -489,13 +488,12 @@ private fun PingBadge(ping: Int?, unreachable: Boolean) {
             .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(color)
+        PulseDot(
+            color = color,
+            size = 12.dp,
+            pulsing = pulsing,
         )
-        Spacer(Modifier.size(5.dp))
+        Spacer(Modifier.size(4.dp))
         Text(
             text = when {
                 unreachable -> "Нет ответа"
@@ -507,14 +505,6 @@ private fun PingBadge(ping: Int?, unreachable: Boolean) {
             maxLines = 1,
         )
     }
-}
-
-private fun pingColor(ping: Int?, unreachable: Boolean): Color = when {
-    unreachable -> JopesColors.Error
-    ping == null -> JopesColors.TextSecondary
-    ping <= 80 -> JopesColors.Success
-    ping <= 160 -> JopesColors.Warning
-    else -> JopesColors.Error
 }
 
 @Composable

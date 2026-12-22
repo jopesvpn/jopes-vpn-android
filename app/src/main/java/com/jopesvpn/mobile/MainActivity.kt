@@ -176,7 +176,6 @@ private fun JopesRoot(
             onRequestOverlay = { openOverlaySettings(context) },
             onRefresh = viewModel::refresh,
             onSelectServer = viewModel::selectServer,
-            onPickFastest = viewModel::pickFastestServer,
             onSetSplitMode = viewModel::setSplitMode,
             onSetSplitPackages = viewModel::setSplitPackages,
             onSetCustomDns = viewModel::setCustomDns,

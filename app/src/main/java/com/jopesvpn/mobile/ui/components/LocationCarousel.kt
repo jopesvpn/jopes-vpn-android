@@ -141,13 +141,7 @@ private fun LocationCard(
         label = "cardSecondary",
     )
     val elevation by animateDpAsState(if (active) 10.dp else 0.dp, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow), label = "cardElevation")
-    val pingColor = when {
-        unreachable -> JopesColors.Error
-        ping == null -> JopesColors.TextSecondary
-        ping <= 80 -> JopesColors.Success
-        ping <= 160 -> JopesColors.Warning
-        else -> JopesColors.Error
-    }
+    val pingColor = pingStatusColor(ping, unreachable)
     val showLive = active && (downMbps > 0.0 || upMbps > 0.0)
     Column(
         modifier = Modifier
@@ -212,13 +206,12 @@ private fun LocationCard(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(if (active) Color.White else pingColor)
+                PulseDot(
+                    color = pingColor,
+                    size = 12.dp,
+                    pulsing = ping != null && !unreachable,
                 )
-                Spacer(Modifier.size(5.dp))
+                Spacer(Modifier.size(3.dp))
                 Text(
                     text = when {
                         unreachable -> "Нет ответа"
@@ -228,7 +221,7 @@ private fun LocationCard(
                     style = TabularNumbers.merge(
                         androidx.compose.ui.text.TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     ),
-                    color = if (active) Color.White else pingColor,
+                    color = pingColor,
                     maxLines = 1,
                 )
             }

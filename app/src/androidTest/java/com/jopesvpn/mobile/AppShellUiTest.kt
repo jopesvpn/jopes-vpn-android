@@ -78,7 +78,6 @@ class AppShellUiTest {
                         onRequestOverlay = {},
                         onRefresh = {},
                         onSelectServer = {},
-                        onPickFastest = { null },
                         onSetSplitMode = {},
                         onSetSplitPackages = {},
                         onReconnect = {},

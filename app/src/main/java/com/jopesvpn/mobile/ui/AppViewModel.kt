@@ -18,6 +18,7 @@ import com.jopesvpn.network.ServerSpeedTester
 import com.jopesvpn.network.PendingUpdate
 import com.jopesvpn.network.UpdateManager
 import com.jopesvpn.subscription.ServerProfile
+import com.jopesvpn.vpn.JopesVpnService
 import com.jopesvpn.subscription.pingPorts
 import com.jopesvpn.subscription.SubscriptionException
 import com.jopesvpn.subscription.SubscriptionParser
@@ -371,92 +372,68 @@ class AppViewModel(
         _state.update { it.copy(preferences = settingsStore.preferences.value) }
     }
 
-    fun measureSpeed() {
+    fun measureSpeed(serverIndex: Int) {
         val servers = _state.value.servers
         if (_state.value.speed.running || servers.isEmpty()) return
+        val index = serverIndex.coerceIn(0, servers.lastIndex)
+        val server = servers[index]
         viewModelScope.launch {
             _state.update {
                 it.copy(
                     speed = SpeedUiState(
                         running = true,
                         phase = SpeedPhase.Ping,
-                        total = servers.size,
-                        results = servers.mapIndexed { index, server ->
-                            ServerSpeedResult(index, server.name, status = "Ожидание")
-                        },
+                        total = 1,
+                        currentIndex = index,
+                        currentName = server.name,
+                        results = listOf(ServerSpeedResult(index, server.name, status = "Проверка…")),
                     )
                 )
             }
-            val ordered = servers.withIndex().map { it.index to it.value }
             try {
-                for ((index, server) in ordered) {
+                val json = kotlinx.serialization.json.Json.encodeToString(
+                    kotlinx.serialization.json.JsonObject.serializer(),
+                    server.outbound,
+                )
+                val activePort = if (JopesVpnService.state.value.active) JopesVpnService.SOCKS_PORT else null
+                val outcome = speedTester.measure(json, activeProxyPort = activePort) { progress ->
                     _state.update { current ->
                         current.copy(
                             speed = current.speed.copy(
-                                currentIndex = index,
-                                currentName = server.name,
-                                phase = SpeedPhase.Ping,
-                                progress = 0f,
-                                pingMs = null,
-                                liveDownloadMbps = 0.0,
-                                liveUploadMbps = 0.0,
-                                results = current.speed.results.map {
-                                    if (it.serverIndex == index) it.copy(status = "Проверка…") else it
-                                },
-                            )
-                        )
-                    }
-                    val json = kotlinx.serialization.json.Json.encodeToString(
-                        kotlinx.serialization.json.JsonObject.serializer(),
-                        server.outbound,
-                    )
-                    val outcome = speedTester.measure(json) { progress ->
-                        _state.update { current ->
-                            current.copy(
-                                speed = current.speed.copy(
-                                    running = true,
-                                    phase = progress.phase,
-                                    progress = progress.fraction,
-                                    pingMs = progress.pingMs ?: current.speed.pingMs,
-                                    liveDownloadMbps = progress.downloadMbps,
-                                    liveUploadMbps = progress.uploadMbps,
-                                )
-                            )
-                        }
-                    }
-                    val result = outcome.result
-                    _state.update { current ->
-                        val updated = current.speed.results.map {
-                            if (it.serverIndex != index) it
-                            else if (result == null) {
-                                it.copy(status = outcome.error ?: "Сервер недоступен", failed = true)
-                            } else {
-                                it.copy(
-                                    pingMs = result.pingMs,
-                                    downloadMbps = result.downloadMbps,
-                                    uploadMbps = result.uploadMbps,
-                                    status = "Готово",
-                                    failed = false,
-                                )
-                            }
-                        }
-                        current.copy(
-                            speed = current.speed.copy(
-                                completed = current.speed.completed + 1,
-                                results = updated,
-                                result = if (result != null && current.speed.result == null) result else current.speed.result,
-                                error = null,
+                                running = true,
+                                phase = progress.phase,
+                                progress = progress.fraction,
+                                pingMs = progress.pingMs ?: current.speed.pingMs,
+                                liveDownloadMbps = progress.downloadMbps,
+                                liveUploadMbps = progress.uploadMbps,
                             )
                         )
                     }
                 }
+                val result = outcome.result
                 _state.update { current ->
+                    val updated = current.speed.results.map {
+                        if (it.serverIndex != index) it
+                        else if (result == null) {
+                            it.copy(status = outcome.error ?: "Сервер недоступен", failed = true)
+                        } else {
+                            it.copy(
+                                pingMs = result.pingMs,
+                                downloadMbps = result.downloadMbps,
+                                uploadMbps = result.uploadMbps,
+                                status = "Готово",
+                                failed = false,
+                            )
+                        }
+                    }
                     current.copy(
                         speed = current.speed.copy(
                             running = false,
                             phase = SpeedPhase.Done,
-                            currentIndex = -1,
-                            currentName = null,
+                            completed = 1,
+                            results = updated,
+                            result = result ?: current.speed.result,
+                            error = if (result == null) outcome.error ?: "Не удалось выполнить замер." else null,
                         )
                     )
                 }

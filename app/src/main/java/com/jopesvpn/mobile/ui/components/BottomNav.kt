@@ -72,7 +72,7 @@ fun BottomNav(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 38.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(

@@ -48,14 +48,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.layout.Box
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.navigation.NavHostController
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.rememberNavController
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
@@ -93,13 +86,12 @@ fun AppShell(
     onRequestOverlay: () -> Unit,
     onRefresh: () -> Unit,
     onSelectServer: (Int) -> Unit,
-    onPickFastest: () -> Int?,
     onSetSplitMode: (SplitTunnelMode) -> Unit,
     onSetSplitPackages: (Set<String>) -> Unit,
     onReconnect: () -> Unit,
     onSetCustomDns: (String) -> Unit,
     onSetAutoRefresh: (Boolean) -> Unit,
-    onMeasureSpeed: () -> Unit,
+    onMeasureSpeed: (Int) -> Unit,
     onMeasurePings: () -> Unit,
     onPingMonitoring: (Boolean) -> Unit,
     onCheckUpdate: () -> Unit,
@@ -110,6 +102,10 @@ fun AppShell(
     onLogout: () -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(AppTab.Home) }
+    var showSubscription by rememberSaveable { mutableStateOf(false) }
+    var showSplitTunnel by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = showSubscription) { showSubscription = false }
+    BackHandler(enabled = showSplitTunnel) { showSplitTunnel = false }
     val overlayGranted = rememberOverlayGranted()
     val glass = rememberGlassState()
     val matte = rememberGlassState(blur = false)
@@ -118,16 +114,6 @@ fun AppShell(
     LifecycleResumeEffect(lifecycleOwner, Unit) {
         onPingMonitoring(true)
         onPauseOrDispose { onPingMonitoring(false) }
-    }
-
-    val navController = rememberNavController()
-    val currentEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = currentEntry?.destination?.route
-    val activeTab = when {
-        currentRoute?.startsWith("servers") == true -> AppTab.Servers
-        currentRoute?.startsWith("speed") == true -> AppTab.Speed
-        currentRoute?.startsWith("settings") == true -> AppTab.Settings
-        else -> AppTab.Home
     }
 
     LaunchedEffect(state.servers) {
@@ -140,115 +126,83 @@ fun AppShell(
                 .fillMaxSize()
                 .hazeSource(glass.haze)
         ) {
-            NavHost(
-                navController = navController,
-                startDestination = "home",
-                enterTransition = {
-                    fadeIn(tween(180)) + slideInHorizontally(tween(200)) { it / 16 }
-                },
-                exitTransition = {
-                    fadeOut(tween(120)) + slideOutHorizontally(tween(160)) { -it / 16 }
-                },
-                popEnterTransition = {
-                    fadeIn(tween(180)) + slideInHorizontally(tween(200)) { -it / 16 }
-                },
-                popExitTransition = {
-                    fadeOut(tween(120)) + slideOutHorizontally(tween(160)) { it / 16 }
-                },
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                composable("home") {
-                    HomeScreen(
-                        state = state,
-                        vpnState = vpnState,
-                        glass = matte,
-                        onConnect = onConnect,
-                        onDisconnect = onDisconnect,
-                        onRequestOverlay = onRequestOverlay,
-                        onSelectServer = onSelectServer,
-                        onOpenSubscription = { navController.navigate("subscription") },
-                        onOpenServers = { navigateSingleTop(navController, "servers") },
-                        onOpenSpeed = { navigateSingleTop(navController, "speed") },
-                        onOpenSplitTunnel = { navController.navigate("split") },
-                        onReconnect = onReconnect,
-                        onRefresh = onRefresh,
-                        onRefreshPings = onMeasurePings,
-                    )
-                }
-                composable("servers") {
-                    ServersScreen(
-                        state = state,
-                        glass = matte,
-                        onSelect = { index ->
-                            onSelectServer(index)
-                            navController.navigate("home") {
-                                popUpTo("home") { inclusive = false }
-                                launchSingleTop = true
-                            }
-                        },
-                        onPickFastest = {
-                            if (onPickFastest() != null) {
-                                navController.navigate("home") {
-                                    popUpTo("home") { inclusive = false }
-                                    launchSingleTop = true
-                                }
-                            }
-                        },
-                        onRefreshPings = onMeasurePings,
-                        onRefresh = onRefresh,
-                    )
-                }
-                composable("speed") {
-                    SpeedScreen(state = state, onStart = onMeasureSpeed)
-                }
-                composable("settings") {
-                    SettingsScreen(
-                        state = state,
-                        vpnState = vpnState,
-                        glass = matte,
-                        onOpenSubscription = { navController.navigate("subscription") },
-                        onOpenSplitTunnel = { navController.navigate("split") },
-                        onSetCustomDns = onSetCustomDns,
-                        onSetAutoRefresh = onSetAutoRefresh,
-                        onCheckUpdate = onCheckUpdate,
-                        onLogout = onLogout,
-                    )
-                }
-                composable("subscription") {
-                    SubscriptionScreen(
-                        state = state,
-                        glass = matte,
-                        onBack = { navController.popBackStack() },
-                        onRefresh = onRefresh,
-                    )
-                }
-                composable("split") {
-                    SplitTunnelScreen(
-                        state = state,
-                        vpnState = vpnState,
-                        glass = matte,
-                        onBack = { navController.popBackStack() },
-                        onSetMode = onSetSplitMode,
-                        onSetPackages = onSetSplitPackages,
-                        onReconnect = onReconnect,
-                    )
+            if (showSubscription) {
+                SubscriptionScreen(
+                    state = state,
+                    glass = matte,
+                    onBack = { showSubscription = false },
+                    onRefresh = onRefresh,
+                )
+            } else if (showSplitTunnel) {
+                SplitTunnelScreen(
+                    state = state,
+                    vpnState = vpnState,
+                    glass = matte,
+                    onBack = { showSplitTunnel = false },
+                    onSetMode = onSetSplitMode,
+                    onSetPackages = onSetSplitPackages,
+                    onReconnect = onReconnect,
+                )
+            } else {
+                AnimatedContent(
+                    targetState = tab,
+                    transitionSpec = {
+                        (fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.98f))
+                            .togetherWith(fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.99f))
+                    },
+                    label = "tab",
+                ) { current ->
+                    when (current) {
+                        AppTab.Home -> HomeScreen(
+                            state = state,
+                            vpnState = vpnState,
+                            glass = matte,
+                            onConnect = onConnect,
+                            onDisconnect = onDisconnect,
+                            onRequestOverlay = onRequestOverlay,
+                            onSelectServer = onSelectServer,
+                            onOpenSubscription = { showSubscription = true },
+                            onOpenServers = { tab = AppTab.Servers },
+                            onOpenSpeed = { tab = AppTab.Speed },
+                            onOpenSplitTunnel = { showSplitTunnel = true },
+                            onReconnect = onReconnect,
+                            onRefresh = onRefresh,
+                            onRefreshPings = onMeasurePings,
+                        )
+                        AppTab.Servers -> ServersScreen(
+                            state = state,
+                            glass = matte,
+                            onSelect = { index ->
+                                onSelectServer(index)
+                                tab = AppTab.Home
+                            },
+                            onRefreshPings = onMeasurePings,
+                            onRefresh = onRefresh,
+                        )
+                        AppTab.Speed -> SpeedScreen(
+                            state = state,
+                            onMeasure = onMeasureSpeed,
+                        )
+                        AppTab.Settings -> SettingsScreen(
+                            state = state,
+                            vpnState = vpnState,
+                            glass = matte,
+                            onOpenSubscription = { showSubscription = true },
+                            onOpenSplitTunnel = { showSplitTunnel = true },
+                            onSetCustomDns = onSetCustomDns,
+                            onSetAutoRefresh = onSetAutoRefresh,
+                            onCheckUpdate = onCheckUpdate,
+                            onLogout = onLogout,
+                        )
+                    }
                 }
             }
         }
 
-        if (currentRoute in tabRoutes) {
+        if (!showSubscription && !showSplitTunnel) {
             BottomNav(
-                selected = activeTab,
-                onSelect = { target ->
-                    val route = tabRoute(target)
-                    if (route != currentRoute) {
-                        navController.navigate(route) {
-                            popUpTo("home") { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    }
-                },
+                selected = tab,
+                onSelect = { tab = it },
                 glass = glass,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
@@ -265,29 +219,12 @@ fun AppShell(
             )
         }
 
-        if (!overlayGranted && currentRoute == "home") {
+        if (!overlayGranted && tab == AppTab.Home && !showSubscription && !showSplitTunnel) {
             OverlayPermissionBanner(
                 onRequest = onRequestOverlay,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 88.dp),
             )
         }
-    }
-}
-
-private val tabRoutes = setOf("home", "servers", "speed", "settings")
-
-private fun tabRoute(tab: AppTab): String = when (tab) {
-    AppTab.Home -> "home"
-    AppTab.Servers -> "servers"
-    AppTab.Speed -> "speed"
-    AppTab.Settings -> "settings"
-}
-
-private fun navigateSingleTop(navController: NavHostController, route: String) {
-    navController.navigate(route) {
-        popUpTo("home") { saveState = true }
-        launchSingleTop = true
-        restoreState = true
     }
 }
 

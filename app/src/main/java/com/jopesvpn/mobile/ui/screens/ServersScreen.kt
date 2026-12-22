@@ -51,7 +51,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.jopesvpn.mobile.ui.AppUiState
+import com.jopesvpn.mobile.ui.components.PulseDot
 import com.jopesvpn.mobile.ui.components.ServerFlag
+import com.jopesvpn.mobile.ui.components.PING_GOOD_MAX_MS
+import com.jopesvpn.mobile.ui.components.pingStatusColor
 import com.jopesvpn.mobile.ui.components.ServerSkeletonList
 import com.jopesvpn.mobile.ui.theme.GlassState
 import com.jopesvpn.mobile.ui.theme.JopesColors
@@ -68,7 +71,6 @@ fun ServersScreen(
     state: AppUiState,
     glass: GlassState,
     onSelect: (Int) -> Unit,
-    onPickFastest: () -> Unit,
     onRefreshPings: () -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
@@ -87,7 +89,7 @@ fun ServersScreen(
         val selected = when (filter) {
             "Быстрые" -> pool.filter { (_, server) ->
                 val ping = state.pings[server.name]
-                ping != null && ping <= 150 && server.name !in state.pingUnreachable
+                ping != null && ping <= PING_GOOD_MAX_MS && server.name !in state.pingUnreachable
             }
             "Швеция", "Россия" -> pool.filter { (_, server) ->
                 server.name.contains(filter, ignoreCase = true) || server.country() == filter
@@ -122,17 +124,6 @@ fun ServersScreen(
                 color = JopesColors.TextPrimary,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "Авто",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = JopesColors.AccentStart,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(JopesColors.SurfaceRaised)
-                        .clickable(onClick = onPickFastest)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                )
-                Spacer(Modifier.size(8.dp))
                 Box(
                     modifier = Modifier
                         .size(36.dp)
@@ -294,13 +285,7 @@ private fun ServerCard(
 ) {
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(18.dp)
-    val pingColor = when {
-        unreachable -> JopesColors.Error
-        ping == null -> JopesColors.TextSecondary
-        ping <= 80 -> JopesColors.Success
-        ping <= 160 -> JopesColors.Warning
-        else -> JopesColors.Error
-    }
+    val pingColor = pingStatusColor(ping, unreachable)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -339,31 +324,15 @@ private fun ServerCard(
             )
         }
         Spacer(Modifier.size(8.dp))
-        Box(
-            modifier = Modifier
-                .size(42.dp)
-                .clip(CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .background(pingColor.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(pingColor),
-                )
-            }
-        }
+        PulseDot(
+            color = pingColor,
+            size = 26.dp,
+            pulsing = ping != null && !unreachable,
+        )
     }
 }
 
-private fun isGreenPing(ping: Int?): Boolean = ping != null && ping <= 150
+private fun isGreenPing(ping: Int?): Boolean = ping != null && ping <= PING_GOOD_MAX_MS
 
 private fun cardTitle(server: ServerProfile, index: Int): String {
     val base = server.country()

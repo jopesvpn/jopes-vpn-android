@@ -26,6 +26,8 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import java.io.File
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.Locale
 
 class JopesVpnService : VpnService() {
@@ -76,7 +78,10 @@ class JopesVpnService : VpnService() {
                 activeServerName = serverName
                 startForegroundCompat(serverName)
                 connectJob?.cancel()
-                connectJob = scope.launch { connect(outbound, serverName, dns, splitMode, splitPackages) }
+                connectJob = scope.launch {
+                    prepareForStart()
+                    connect(outbound, serverName, dns, splitMode, splitPackages)
+                }
             }
             ACTION_STOP -> {
                 stopping = true
@@ -92,6 +97,36 @@ class JopesVpnService : VpnService() {
         return START_NOT_STICKY
     }
 
+    private suspend fun prepareForStart() {
+        stopping = true
+        statsJob?.cancel()
+        statsJob = null
+        val fd: ParcelFileDescriptor?
+        val shouldStopNative: Boolean
+        synchronized(cleanupLock) {
+            fd = tun
+            tun = null
+            shouldStopNative = running || tunnelStarted
+            running = false
+            tunnelStarted = false
+            connectedAt = 0L
+        }
+        runCatching { fd?.close() }
+        if (shouldStopNative) {
+            val thread = Thread({
+                runCatching { HevTunnel.TProxyStopService() }
+                core.stop()
+            }, "jopes-vpn-restart")
+            nativeStopThread = thread
+            thread.start()
+            runCatching { thread.join(4000) }
+        } else {
+            runCatching { nativeStopThread?.join(4000) }
+            core.stop()
+        }
+        stopping = false
+    }
+
     private fun connect(
         outboundJson: String,
         serverName: String,
@@ -102,7 +137,7 @@ class JopesVpnService : VpnService() {
         android.util.Log.i(TAG, "connect begin server=$serverName running=$running stopping=$stopping cleaned=$cleaned")
         if (running || stopping) return
         try {
-            runCatching { nativeStopThread?.join(3000) }
+            runCatching { nativeStopThread?.join(4000) }
             if (running || stopping) return
             val outbound = Json.parseToJsonElement(outboundJson) as JsonObject
             val dnsServers = dns.split(',').map(String::trim).filter(String::isNotBlank)
@@ -131,6 +166,9 @@ class JopesVpnService : VpnService() {
 
             core.initEnv(applicationInfo.nativeLibraryDir)
             core.start(config)
+            if (!awaitSocks(SOCKS_PORT, 6000L)) {
+                throw IllegalStateException("Xray core did not start")
+            }
             val configFile = File(cacheDir, "hev-socks5-tunnel.yml")
             configFile.writeText(HevConfig.build(SOCKS_PORT))
             if (!HevTunnel.TProxyStartService(configFile.absolutePath, fd.fd)) {
@@ -159,12 +197,34 @@ class JopesVpnService : VpnService() {
             notifyNow()
             startStatsPolling()
         } catch (error: Throwable) {
-            if (error is kotlinx.coroutines.CancellationException) return
+            if (error is kotlinx.coroutines.CancellationException) {
+                runCatching { tun?.close() }
+                tun = null
+                core.stop()
+                return
+            }
             android.util.Log.e(TAG, "VPN start failed", error)
             val message = error.message ?: error.javaClass.simpleName
             _state.value = VpnState(active = false, serverName = null, error = message)
+            stopping = true
             teardown(keepError = true)
         }
+    }
+
+    private fun awaitSocks(port: Int, timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (stopping) return false
+            val ok = runCatching {
+                Socket().use { socket ->
+                    socket.connect(InetSocketAddress("127.0.0.1", port), 250)
+                }
+                true
+            }.getOrDefault(false)
+            if (ok) return true
+            runCatching { Thread.sleep(80L) }
+        }
+        return false
     }
 
     private fun applySplitRouting(
@@ -195,7 +255,19 @@ class JopesVpnService : VpnService() {
     private fun startStatsPolling() {
         statsJob?.cancel()
         statsJob = scope.launch {
+            var tunnelMisses = 0
             while (running) {
+                val alive = runCatching { HevTunnel.TProxyIsRunning() }.getOrDefault(true)
+                if (!alive) {
+                    tunnelMisses += 1
+                    if (tunnelMisses >= 2) {
+                        _state.value = VpnState(active = false, serverName = null, error = "Соединение с сервером потеряно")
+                        stopVpn(keepError = true)
+                        break
+                    }
+                } else {
+                    tunnelMisses = 0
+                }
                 val array = runCatching { HevTunnel.TProxyGetStats() }.getOrNull()
                 if (array != null && array.size >= 4) {
                     val now = System.nanoTime()
