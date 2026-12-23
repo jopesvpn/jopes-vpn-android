@@ -2,9 +2,7 @@ package com.jopesvpn.mobile.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -13,8 +11,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -43,7 +44,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,7 +63,7 @@ enum class AppTab(val title: String, val icon: ImageVector) {
 
 const val BOTTOM_NAV_HEIGHT_DP = 64
 const val BOTTOM_NAV_INSET_DP = 12
-const val BOTTOM_NAV_CONTENT_PADDING_DP = BOTTOM_NAV_HEIGHT_DP + BOTTOM_NAV_INSET_DP + 28
+const val BOTTOM_NAV_CONTENT_PADDING_DP = BOTTOM_NAV_HEIGHT_DP + BOTTOM_NAV_INSET_DP + 52
 
 @Composable
 fun BottomNav(
@@ -76,13 +76,7 @@ fun BottomNav(
     val palette = JopesColors.palette
     val tabs = AppTab.entries
     val selectedIndex = tabs.indexOf(selected)
-    val density = LocalDensity.current
-    val pillWidth = 76.dp
-    val pillOffset by animateDpAsState(
-        targetValue = pillWidth * selectedIndex,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
-        label = "navPill",
-    )
+    val innerShape = RoundedCornerShape(26.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -94,44 +88,51 @@ fun BottomNav(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(BOTTOM_NAV_HEIGHT_DP.dp)
-                .shadow(20.dp, RoundedCornerShape(32.dp), clip = false, ambientColor = Color.Black, spotColor = Color.Black)
-                .glass(glass, RoundedCornerShape(32.dp), blurRadius = 26.dp)
+                .shadow(16.dp, RoundedCornerShape(32.dp), clip = false, ambientColor = Color.Black.copy(alpha = 0.4f), spotColor = Color.Black.copy(alpha = 0.4f))
+                .glass(glass, RoundedCornerShape(32.dp), blurRadius = 24.dp)
                 .border(
                     width = 1.dp,
                     brush = Brush.verticalGradient(
                         listOf(
-                            if (palette.isLight) Color.White.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.18f),
-                            if (palette.isLight) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.04f),
+                            if (palette.isLight) Color.White.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.22f),
+                            if (palette.isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.05f),
                         )
                     ),
                     shape = RoundedCornerShape(32.dp),
                 )
-                .padding(4.dp),
+                .padding(6.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .offset(x = pillOffset)
-                    .width(pillWidth)
-                    .height(BOTTOM_NAV_HEIGHT_DP.dp - 8.dp)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(palette.brandTint)
-                    .border(1.dp, palette.brandBorder, RoundedCornerShape(28.dp))
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                tabs.forEach { tab ->
-                    NavItem(
-                        tab = tab,
-                        selected = tab == selected,
-                        onClick = {
-                            if (tab != selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelect(tab)
-                        },
-                        modifier = Modifier.width(pillWidth),
-                    )
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val tabWidth = maxWidth / tabs.size
+                val indicatorOffset by animateDpAsState(
+                    targetValue = tabWidth * selectedIndex,
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+                    label = "navPill",
+                )
+                Box(
+                    modifier = Modifier
+                        .offset(x = indicatorOffset)
+                        .width(tabWidth)
+                        .fillMaxHeight()
+                        .clip(innerShape)
+                        .background(palette.brandTint)
+                        .border(0.75.dp, palette.brandBorder, innerShape)
+                )
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    tabs.forEach { tab ->
+                        NavItem(
+                            tab = tab,
+                            selected = tab == selected,
+                            onClick = {
+                                if (tab != selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelect(tab)
+                            },
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        )
+                    }
                 }
             }
         }
@@ -148,28 +149,22 @@ private fun NavItem(tab: AppTab, selected: Boolean, onClick: () -> Unit, modifie
         animationSpec = tween(180),
         label = "navTint",
     )
-    val iconScale by animateFloatAsState(
-        targetValue = if (selected) 1.06f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 420f),
-        label = "navIconScale",
-    )
     Column(
         modifier = modifier
-            .height(BOTTOM_NAV_HEIGHT_DP.dp - 8.dp)
-            .clip(RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(26.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = {
                     scope.launch {
                         bounce.animateTo(0.9f, tween(70))
-                        bounce.animateTo(1.06f, spring(dampingRatio = 0.55f, stiffness = 420f))
+                        bounce.animateTo(1.05f, spring(dampingRatio = 0.55f, stiffness = 420f))
                         bounce.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = 420f))
                     }
                     onClick()
                 },
             )
-            .padding(horizontal = 2.dp, vertical = 6.dp),
+            .padding(horizontal = 2.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -180,8 +175,8 @@ private fun NavItem(tab: AppTab, selected: Boolean, onClick: () -> Unit, modifie
             modifier = Modifier
                 .size(22.dp)
                 .graphicsLayer {
-                    scaleX = iconScale * bounce.value
-                    scaleY = iconScale * bounce.value
+                    scaleX = bounce.value
+                    scaleY = bounce.value
                 },
         )
         Box(Modifier.height(3.dp))

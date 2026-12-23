@@ -108,6 +108,9 @@ fun ServersScreen(
             next
         }
     }
+    val totals = remember(state.servers) {
+        state.servers.groupingBy { it.country() }.eachCount()
+    }
     val filtered = remember(state.servers, query, filter, state.pings, state.pingUnreachable, favorites) {
         val searched = ServerFilter(state.servers).search(query)
         val pool = searched.mapNotNull { server ->
@@ -243,6 +246,7 @@ fun ServersScreen(
                         fastestIndex = fastestIndex,
                         servers = state.servers,
                         pings = state.pings,
+                        totals = totals,
                         selected = fastestIndex != null && fastestIndex == state.selectedServer,
                         onClick = onPickFastest,
                     )
@@ -278,7 +282,7 @@ fun ServersScreen(
                                 val occurrence = occurrences.getOrElse(originalIndex) { 1 }
                                 ServerCard(
                                     server = server,
-                                    title = server.uniqueDisplayName(occurrence),
+                                    title = server.uniqueDisplayName(occurrence, totals[server.country()] ?: 1),
                                     selected = originalIndex == state.selectedServer,
                                     ping = state.pings[server.name],
                                     unreachable = server.name in state.pingUnreachable,
@@ -302,7 +306,7 @@ fun ServersScreen(
                         val occurrence = occurrences.getOrElse(originalIndex) { 1 }
                         ServerCard(
                             server = server,
-                            title = server.uniqueDisplayName(occurrence),
+                            title = server.uniqueDisplayName(occurrence, totals[server.country()] ?: 1),
                             selected = originalIndex == state.selectedServer,
                             ping = state.pings[server.name],
                             unreachable = server.name in state.pingUnreachable,
@@ -394,6 +398,7 @@ private fun AutoSelectCard(
     fastestIndex: Int?,
     servers: List<ServerProfile>,
     pings: Map<String, Int?>,
+    totals: Map<String, Int>,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
@@ -419,7 +424,7 @@ private fun AutoSelectCard(
                 color = palette.textPrimary,
             )
             Text(
-                text = if (fastest != null) "Сейчас: ${fastest.country()} · ${pings[fastest.name]} мс" else "Нет живых серверов",
+                text = if (fastest != null) "Сейчас: ${fastest.uniqueDisplayName(1, totals[fastest.country()] ?: 1)} · ${pings[fastest.name]} мс" else "Нет живых серверов",
                 style = TabularNumbers.merge(MaterialTheme.typography.labelSmall),
                 color = palette.textSecondary,
                 maxLines = 1,
@@ -509,8 +514,8 @@ private fun ServerCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (selected) palette.brandTint else palette.surface1)
-            .border(if (selected) 1.5.dp else 1.dp, if (selected) palette.brand else palette.border, shape)
+            .background(palette.surface1)
+            .border(1.dp, palette.border, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -559,7 +564,7 @@ private fun ServerCard(
                 )
             }
             if (selected) {
-                Text(text = "Активный узел", style = MaterialTheme.typography.labelSmall, color = palette.good)
+                Text(text = "Авто", style = MaterialTheme.typography.labelSmall, color = palette.good)
             }
         }
     }

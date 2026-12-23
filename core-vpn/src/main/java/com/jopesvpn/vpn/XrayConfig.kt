@@ -37,13 +37,13 @@ object XrayConfig {
             )
         )
         val config = buildJsonObject {
-            put("log", buildJsonObject { put("loglevel", "error") })
+            put("log", buildJsonObject { put("loglevel", "warning") })
             putJsonObject("dns") {
                 put("queryStrategy", if (ipv6Blocked) "UseIPv4" else "UseIP")
                 putJsonArray("servers") { dns.forEach { add(JsonPrimitive(it)) } }
             }
             putJsonObject("routing") {
-                put("domainStrategy", "IPIfNonMatch")
+                put("domainStrategy", if (adBlock && geoReady) "IPIfNonMatch" else "AsIs")
                 putJsonArray("rules") {
                     if (adBlock && geoReady) {
                         add(buildJsonObject {
@@ -75,14 +75,16 @@ object XrayConfig {
                     put("port", socksPort)
                     put("protocol", "socks")
                     putJsonObject("settings") { put("udp", true) }
-                    putJsonObject("sniffing") {
-                        put("enabled", true)
-                        put("destOverride", buildJsonArray {
-                            add(JsonPrimitive("http"))
-                            add(JsonPrimitive("tls"))
-                            add(JsonPrimitive("quic"))
-                        })
-                        put("routeOnly", true)
+                    if (adBlock && geoReady) {
+                        putJsonObject("sniffing") {
+                            put("enabled", true)
+                            put("destOverride", buildJsonArray {
+                                add(JsonPrimitive("http"))
+                                add(JsonPrimitive("tls"))
+                                add(JsonPrimitive("quic"))
+                            })
+                            put("routeOnly", true)
+                        }
                     }
                 })
             }

@@ -118,10 +118,21 @@ fun AppShell(
     onRequestInstallPermission: () -> Unit,
     onDismissUpdate: () -> Unit,
     onLogout: () -> Unit,
+    initialTab: String = "home",
+    initialOverlay: String = "",
 ) {
-    var tab by rememberSaveable { mutableStateOf(AppTab.Home) }
-    var showSplitTunnel by rememberSaveable { mutableStateOf(false) }
-    var showSpeed by rememberSaveable { mutableStateOf(false) }
+    var tab by rememberSaveable {
+        mutableStateOf(
+            when (initialTab) {
+                "servers" -> AppTab.Servers
+                "plan" -> AppTab.Plan
+                "settings" -> AppTab.Settings
+                else -> AppTab.Home
+            }
+        )
+    }
+    var showSplitTunnel by rememberSaveable { mutableStateOf(initialOverlay == "split") }
+    var showSpeed by rememberSaveable { mutableStateOf(initialOverlay == "speed") }
     BackHandler(enabled = showSplitTunnel) { showSplitTunnel = false }
     BackHandler(enabled = showSpeed) { showSpeed = false }
     val glass = rememberGlassState(blur = true)
@@ -230,26 +241,26 @@ fun AppShell(
             }
         }
 
-        if (!showSplitTunnel && !showSpeed) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(56.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(JopesColors.Background.copy(alpha = 0.92f), JopesColors.Background.copy(alpha = 0f))
-                        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(48.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(JopesColors.Background.copy(alpha = 0.9f), JopesColors.Background.copy(alpha = 0f))
                     )
-            )
+                )
+        )
+        if (!showSplitTunnel && !showSpeed) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(120.dp)
+                    .height(118.dp)
                     .background(
                         Brush.verticalGradient(
-                            listOf(JopesColors.Background.copy(alpha = 0f), JopesColors.Background.copy(alpha = 0.92f))
+                            listOf(JopesColors.Background.copy(alpha = 0f), JopesColors.Background.copy(alpha = 0.95f))
                         )
                     )
             )

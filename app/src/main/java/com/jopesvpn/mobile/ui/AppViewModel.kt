@@ -104,6 +104,8 @@ data class AppUiState(
     val updateNeedsPermission: Boolean = false,
     val telegramId: Long? = null,
     val username: String? = null,
+    val displayName: String? = null,
+    val avatarUrl: String? = null,
     val skippedNodes: Int = 0,
 )
 
@@ -123,6 +125,7 @@ class AppViewModel(
             preferences = settingsStore.preferences.value,
             telegramId = sessionStore.telegramId,
             username = sessionStore.username,
+            displayName = sessionStore.displayName,
         )
     )
     val state: StateFlow<AppUiState> = _state.asStateFlow()
@@ -155,6 +158,7 @@ class AppViewModel(
                         loading = false,
                         telegramId = sessionStore.telegramId,
                         username = sessionStore.username,
+                        displayName = sessionStore.displayName,
                     )
                 }
                 refresh(initial = true)
@@ -755,8 +759,8 @@ class AppViewModel(
     }
 
     private companion object {
-        const val ACTIVE_PING_INTERVAL_MS = 2500L
-        const val IDLE_PING_INTERVAL_MS = 12000L
+        const val ACTIVE_PING_INTERVAL_MS = 6000L
+        const val IDLE_PING_INTERVAL_MS = 30000L
         const val PING_TIMEOUT_MS = 1800
         const val MAX_PING_SAMPLES = 20
         const val SMOOTH_WINDOW = 3

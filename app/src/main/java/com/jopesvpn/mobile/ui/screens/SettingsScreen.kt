@@ -337,7 +337,7 @@ fun SettingsScreen(
                 title = "Политика конфиденциальности",
                 subtitle = "Обработка данных",
                 trailing = { RowIcon(Icons.AutoMirrored.Rounded.OpenInNew) },
-                onClick = { openUrl(context, "https://jopesvpn.ru/privacy") },
+                onClick = { openUrl(context, "https://arzhelper.tech/legal/privacy") },
             )
             Divider()
             SettingRow(
@@ -522,9 +522,7 @@ private fun RowIcon(icon: androidx.compose.ui.graphics.vector.ImageVector) {
 private fun AccountCard(state: AppUiState, glass: com.jopesvpn.mobile.ui.theme.GlassState, onClick: () -> Unit) {
     val palette = JopesColors.palette
     val subscription = state.subscription
-    val label = state.username?.takeIf { it.isNotBlank() }?.let { "@$it" }
-        ?: state.telegramId?.let { "ID: ••••${it.toString().takeLast(4)}" }
-        ?: "Аккаунт"
+    val label = com.jopesvpn.mobile.ui.screens.accountName(state)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -533,22 +531,11 @@ private fun AccountCard(state: AppUiState, glass: com.jopesvpn.mobile.ui.theme.G
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(palette.brandTint),
-                contentAlignment = Alignment.Center,
-            ) {
-                val initial = state.username?.takeIf { it.isNotBlank() }?.take(1)?.uppercase()
-                    ?: state.telegramId?.let { "T" }
-                    ?: "J"
-                Text(
-                    text = initial,
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = palette.brand,
-                )
-            }
+            com.jopesvpn.mobile.ui.components.AccountAvatar(
+                name = state.displayName ?: state.username,
+                avatarUrl = state.avatarUrl,
+                size = 44.dp,
+            )
             Spacer(Modifier.size(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(

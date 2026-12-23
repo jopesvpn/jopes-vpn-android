@@ -86,6 +86,8 @@ class JopesVpnService : VpnService() {
     private var lastStart: StartRequest? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var retryJob: Job? = null
+    private var lastNotifyAt = 0L
+    private val notifyInterval = 3000L
 
     private data class StartRequest(
         val outbound: String,
@@ -280,6 +282,10 @@ class JopesVpnService : VpnService() {
                 return
             }
             val message = error.message ?: error.javaClass.simpleName
+            runCatching { tun?.close() }
+            tun = null
+            runCatching { HevTunnel.TProxyStopService() }
+            core.stop()
             _state.value = VpnState(phase = VpnPhase.ERROR, active = false, serverName = request.serverName, error = message)
             stopping = true
             teardownNative()
@@ -423,7 +429,13 @@ class JopesVpnService : VpnService() {
                         upMbps = upMbps,
                     )
                 }
-                notifyNow()
+                val screenOn = runCatching {
+                    (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive
+                }.getOrDefault(true)
+                if (screenOn && System.currentTimeMillis() - lastNotifyAt >= notifyInterval) {
+                    notifyNow()
+                    lastNotifyAt = System.currentTimeMillis()
+                }
                 delay(STATS_INTERVAL_MS)
             }
         }
@@ -577,7 +589,7 @@ class JopesVpnService : VpnService() {
         const val SPLIT_ONLY_SELECTED = "ONLY_SELECTED"
         const val SPLIT_EXCLUDE_SELECTED = "EXCLUDE_SELECTED"
         const val SOCKS_PORT = 10808
-        private const val MTU = 1420
+        private const val MTU = 1380
         private const val STATS_INTERVAL_MS = 1000L
         private const val CHANNEL_ID = "jopes_vpn"
         private const val NOTIFICATION_ID = 1001

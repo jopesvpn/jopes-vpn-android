@@ -10,5 +10,6 @@ class JopesApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        LauncherRestore.restore(this)
     }
 }

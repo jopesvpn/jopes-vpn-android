@@ -11,9 +11,9 @@ data class ServerProfile(
         get() = Integer.toHexString("$protocol|$name|$address|$port".hashCode())
 }
 
-fun ServerProfile.uniqueDisplayName(occurrence: Int): String {
+fun ServerProfile.uniqueDisplayName(occurrence: Int, total: Int = occurrence): String {
     val base = country()
-    return if (occurrence > 1) "$base #$occurrence" else base
+    return if (total > 1) "$base #$occurrence" else base
 }
 
 fun ServerProfile.roleBadge(): String {

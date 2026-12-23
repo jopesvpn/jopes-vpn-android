@@ -2,6 +2,7 @@ package com.jopesvpn.network
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -91,6 +92,10 @@ class SpeedTester(
         onProgress(SpeedProgress(SpeedPhase.Ping, 0f))
         val samples = mutableListOf<Long>()
         var failed = 0
+        runCatching {
+            val request = Request.Builder().url("$endpoint/__down?bytes=1").get().build()
+            client.newCall(request).execute().use { it.body?.bytes() }
+        }
         repeat(6) { index ->
             coroutineContext.ensureActive()
             val started = System.nanoTime()
@@ -115,8 +120,8 @@ class SpeedTester(
         }
         val ping = samples.sorted().getOrNull(samples.size / 2)?.toInt()?.coerceAtLeast(1) ?: 0
         val jitter = if (samples.size >= 2) {
-            val mean = samples.average()
-            (samples.sumOf { kotlin.math.abs(it - mean) } / samples.size).toInt().coerceAtLeast(0)
+            val diffs = samples.zipWithNext { a, b -> kotlin.math.abs(a - b) }
+            (diffs.sum() / diffs.size).toInt().coerceAtLeast(0)
         } else 0
         val loss = (failed * 100 / 6)
         return PingStats(ping, jitter, loss)
@@ -180,30 +185,46 @@ class SpeedTester(
     private suspend fun measureUpload(ping: PingStats, download: Double, onProgress: suspend (SpeedProgress) -> Unit): Double {
         val started = System.nanoTime()
         var total = 0L
+        var totalBefore = 0L
         var windowStart = started
         var windowBytes = 0L
         var best = 0.0
         val chunk = ByteArray(CHUNK_BYTES)
-        var index = 0
+        val workers = 3
+        val stop = java.util.concurrent.atomic.AtomicBoolean(false)
+        val totalRef = java.util.concurrent.atomic.AtomicLong(0)
+        val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val jobs = (1..workers).map {
+            kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                while (!stop.get()) {
+                    coroutineContext.ensureActive()
+                    val request = Request.Builder()
+                        .url("$endpoint/__up")
+                        .post(chunk.toRequestBody(OCTET))
+                        .build()
+                    runCatching {
+                        client.newCall(request).execute().use { response ->
+                            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                            response.body?.bytes()
+                        }
+                    }.getOrElse { error ->
+                        if (error is kotlinx.coroutines.CancellationException) throw error
+                    }
+                    totalRef.addAndGet(CHUNK_BYTES.toLong())
+                }
+            }
+        }
         while (true) {
             coroutineContext.ensureActive()
-            val request = Request.Builder()
-                .url("$endpoint/__up")
-                .post(chunk.toRequestBody(OCTET))
-                .build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-                response.body?.bytes()
-            }
             val now = System.nanoTime()
-            total += CHUNK_BYTES.toLong()
-            windowBytes += CHUNK_BYTES.toLong()
-            index += 1
             val phaseElapsed = (now - started) / 1_000_000_000.0
             val windowElapsed = (now - windowStart) / 1_000_000_000.0
+            total = totalRef.get()
             if (windowElapsed >= SAMPLE_SECONDS) {
-                val mbps = bitsPerSecond(windowBytes, windowElapsed)
+                val delta = total - (windowBytes + totalBefore)
+                val mbps = bitsPerSecond(delta, windowElapsed)
                 if (mbps > best) best = mbps
+                totalBefore = total
                 windowStart = now
                 windowBytes = 0L
                 onProgress(
@@ -218,8 +239,11 @@ class SpeedTester(
                     )
                 )
             }
-            if (phaseElapsed >= uploadSeconds || index >= MAX_UPLOAD_CHUNKS) break
+            if (phaseElapsed >= uploadSeconds) break
+            kotlinx.coroutines.delay(50L)
         }
+        stop.set(true)
+        jobs.forEach { it.cancel() }
         val elapsed = (System.nanoTime() - started) / 1_000_000_000.0
         if (total <= 0L || elapsed <= 0.0) return 0.0
         val overall = naiveMbps(total, elapsed)
@@ -249,7 +273,7 @@ class SpeedTester(
         private const val DEFAULT_URL = "https://speed.cloudflare.com"
         private const val FALLBACK_URL = "http://speed.cloudflare.com"
         const val STREAM_BYTES = 50_000_000
-        const val CHUNK_BYTES = 512 * 1024
+        const val CHUNK_BYTES = 256 * 1024
         const val DEFAULT_DOWNLOAD_SECONDS = 2.5
         const val DEFAULT_UPLOAD_SECONDS = 2.0
         const val SAMPLE_SECONDS = 0.25

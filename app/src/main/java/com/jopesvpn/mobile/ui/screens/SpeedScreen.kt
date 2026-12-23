@@ -172,7 +172,14 @@ fun SpeedScreen(
                 n
             }
         }
-        ServerRow(server = selected, occurrence = occurrences.getOrElse(selectedIndex) { 1 })
+        val totals = remember(state.servers) {
+            state.servers.groupingBy { it.country() }.eachCount()
+        }
+        ServerRow(
+            server = selected,
+            occurrence = occurrences.getOrElse(selectedIndex) { 1 },
+            total = totals[selected.country()] ?: 1,
+        )
 
         Spacer(Modifier.height(12.dp))
         ResultCard(result = currentResult, speed = speed, finished = finished, running = speed.running)
@@ -246,7 +253,7 @@ fun SpeedScreen(
                     Spacer(Modifier.size(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            text = server.uniqueDisplayName(occurrences.getOrElse(index) { 1 }),
+                            text = server.uniqueDisplayName(occurrences.getOrElse(index) { 1 }, totals[server.country()] ?: 1),
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = palette.textPrimary,
                             maxLines = 1,
@@ -292,7 +299,7 @@ fun SpeedScreen(
 }
 
 @Composable
-private fun ServerRow(server: com.jopesvpn.subscription.ServerProfile, occurrence: Int) {
+private fun ServerRow(server: com.jopesvpn.subscription.ServerProfile, occurrence: Int, total: Int) {
     val palette = JopesColors.palette
     Row(
         modifier = Modifier
@@ -307,7 +314,7 @@ private fun ServerRow(server: com.jopesvpn.subscription.ServerProfile, occurrenc
         Spacer(Modifier.size(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = server.uniqueDisplayName(occurrence),
+                text = server.uniqueDisplayName(occurrence, total),
                 style = MaterialTheme.typography.titleMedium,
                 color = palette.textPrimary,
                 maxLines = 1,
@@ -349,7 +356,7 @@ private fun ResultCard(
                 running && speed.phase == SpeedPhase.Ping -> "Проверка пинга"
                 running && speed.phase == SpeedPhase.Download -> "↓ Скачивание"
                 running && speed.phase == SpeedPhase.Upload -> "↑ Отдача"
-                finished -> "Результат"
+                finished -> "↓ Скачивание"
                 result?.failed == true -> "Ошибка"
                 else -> "Готов к замеру"
             },

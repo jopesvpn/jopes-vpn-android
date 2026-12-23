@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
@@ -233,7 +234,25 @@ fun SubscriptionScreen(
                     color = palette.textSecondary,
                 )
                 Spacer(Modifier.height(12.dp))
-                PrimaryButton(text = "Открыть бота поддержки", onClick = onOpenSupport)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.surface2)
+                        .border(1.dp, palette.border, RoundedCornerShape(14.dp))
+                        .clickable(onClick = onOpenSupport),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, tint = palette.brand, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        text = "Открыть бота поддержки",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = palette.textPrimary,
+                    )
+                }
             }
         }
 

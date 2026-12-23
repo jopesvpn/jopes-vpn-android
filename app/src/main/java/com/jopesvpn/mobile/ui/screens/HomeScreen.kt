@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -32,7 +33,6 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Icon
@@ -53,6 +53,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import com.jopesvpn.mobile.ui.AppUiState
 import com.jopesvpn.mobile.ui.components.JopesLogo
 import com.jopesvpn.mobile.ui.components.PingSparkline
+import com.jopesvpn.mobile.ui.components.AccountAvatar
 import com.jopesvpn.mobile.ui.components.PowerButton
 import com.jopesvpn.mobile.ui.components.PulseDot
 import com.jopesvpn.mobile.ui.components.ServerFlag
@@ -107,6 +109,7 @@ fun HomeScreen(
     val haptic = LocalHapticFeedback.current
     val palette = JopesColors.palette
     val glass = rememberGlassState()
+    val context = LocalContext.current
     val phase = vpnState.phase
     val isConnected = phase == VpnPhase.CONNECTED
     val connecting = phase == VpnPhase.CONNECTING || phase == VpnPhase.RECONNECTING
@@ -188,24 +191,25 @@ fun HomeScreen(
             }
             Row(
                 modifier = Modifier
-                    .height(36.dp)
-                    .glass(glass, RoundedCornerShape(18.dp), blurRadius = 18.dp)
+                    .height(40.dp)
+                    .glass(glass, RoundedCornerShape(20.dp), blurRadius = 18.dp)
                     .clickable(onClick = onOpenSubscription)
-                    .padding(horizontal = 12.dp),
+                    .padding(start = 4.dp, end = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Person,
-                    contentDescription = null,
-                    tint = palette.brand,
-                    modifier = Modifier.size(16.dp),
+                AccountAvatar(
+                    name = state.displayName ?: state.username,
+                    avatarUrl = state.avatarUrl,
+                    size = 32.dp,
                 )
-                Spacer(Modifier.size(6.dp))
-                val badge = if (state.subscription?.status?.uppercase() == "ACTIVE") "PRO" else "FREE"
+                Spacer(Modifier.size(8.dp))
                 Text(
-                    text = badge,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    text = accountName(state),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = palette.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 150.dp),
                 )
             }
         }
@@ -279,36 +283,15 @@ fun HomeScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(128.dp)
-                .padding(vertical = 2.dp),
+                .height(136.dp),
         ) {
             if (isConnected && activeServer != null) {
-                Column(Modifier.fillMaxSize()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        ServerFlag(server = activeServer, size = 24.dp)
-                        Spacer(Modifier.size(8.dp))
-                        Text(
-                            text = activeServer.country(),
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = palette.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = "Сменить ›",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.brand,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onOpenServers)
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .glass(glass, RoundedCornerShape(18.dp), blurRadius = 18.dp)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -345,9 +328,9 @@ fun HomeScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = if (state.preferences.showIp) {
-                                    outboundIp?.let { "IP: ${maskIp(it)}" } ?: "IP: •••.•••.•••.•••"
+                                    outboundIp?.let { "IP: •••.•••.•••.•••" } ?: "IP: •••.•••.•••.•••"
                                 } else {
-                                    "IP: скрыт"
+                                    "IP: •••.•••.•••.•••"
                                 },
                                 style = TabularNumbers.merge(MaterialTheme.typography.labelSmall),
                                 color = palette.textTertiary,
@@ -388,21 +371,21 @@ fun HomeScreen(
                         title = "Kill Switch",
                         subtitle = if (vpnState.lockdown) "Lockdown" else if (vpnState.alwaysOn) "Always-on" else "Не настроен",
                         ok = vpnState.lockdown || vpnState.alwaysOn,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).clickable { openVpnSettings(context) },
                     )
                     ReadinessCell(
-                        icon = Icons.Rounded.Router,
+                        icon = Icons.Rounded.CallSplit,
                         title = "Туннель",
                         subtitle = if (state.preferences.lanBypass) "LAN обход" else "Весь трафик",
                         ok = true,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).clickable(onClick = onOpenSplitTunnel),
                     )
                     ReadinessCell(
                         icon = Icons.Rounded.Dns,
                         title = "DNS",
                         subtitle = if (state.preferences.customDns.isBlank()) "Авто" else "Свой",
                         ok = true,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).clickable(onClick = onOpenSubscription),
                     )
                 }
             }
@@ -417,8 +400,11 @@ fun HomeScreen(
             Banner(text = "Сервер или маршрутизация изменены", color = palette.warning, action = "Переподключить", onAction = onReconnect)
         }
 
-        Spacer(Modifier.height(18.dp))
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(10.dp))
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             PowerButton(
                 phase = phase,
                 enabled = selected != null && !connecting && phase != VpnPhase.STOPPING,
@@ -500,6 +486,7 @@ fun HomeScreen(
             CurrentServerCard(
                 server = selected,
                 occurrence = occurrenceOf(state.servers, selectedIndex),
+                total = totalOf(state.servers, selectedIndex),
                 ping = state.pings[selected.name],
                 unreachable = selected.name in state.pingUnreachable,
                 connected = isConnected,
@@ -524,6 +511,11 @@ fun HomeScreen(
         Spacer(Modifier.height(140.dp))
         Spacer(Modifier.navigationBarsPadding())
     }
+}
+
+private fun totalOf(servers: List<ServerProfile>, index: Int): Int {
+    val target = servers.getOrNull(index) ?: return 1
+    return servers.count { it.country() == target.country() }
 }
 
 private fun occurrenceOf(servers: List<ServerProfile>, index: Int): Int {
@@ -673,6 +665,7 @@ private fun QuickAction(
 private fun CurrentServerCard(
     server: ServerProfile,
     occurrence: Int,
+    total: Int,
     ping: Int?,
     unreachable: Boolean,
     connected: Boolean,
@@ -694,7 +687,7 @@ private fun CurrentServerCard(
         Spacer(Modifier.size(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = server.uniqueDisplayName(occurrence),
+                text = server.uniqueDisplayName(occurrence, total),
                 style = MaterialTheme.typography.titleMedium,
                 color = palette.textPrimary,
                 maxLines = 1,
@@ -770,4 +763,21 @@ private fun Banner(text: String, color: Color, action: String, onAction: () -> U
                 .padding(horizontal = 8.dp, vertical = 6.dp),
         )
     }
+}
+
+private fun openVpnSettings(context: android.content.Context) {
+    runCatching {
+        context.startActivity(
+            android.content.Intent(android.provider.Settings.ACTION_VPN_SETTINGS)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+}
+
+fun accountName(state: AppUiState): String {
+    val name = state.displayName?.trim().orEmpty()
+    if (name.isNotEmpty()) return name
+    val user = state.username?.trim().orEmpty()
+    if (user.isNotEmpty()) return "@$user"
+    return "Аккаунт"
 }

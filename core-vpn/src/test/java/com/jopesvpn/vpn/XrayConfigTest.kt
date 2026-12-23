@@ -34,6 +34,7 @@ class XrayConfigTest {
         assertTrue(dns["queryStrategy"]!!.jsonPrimitive.content in setOf("UseIP", "UseIPv4"))
         val routing = root["routing"]!!.jsonObject
         val rules = routing["rules"] as JsonArray
+        assertTrue(routing["domainStrategy"]!!.jsonPrimitive.content in setOf("AsIs", "IPIfNonMatch"))
         val outbounds = (root["outbounds"] as JsonArray).map { it.jsonObject }
         val tags = outbounds.map { it["tag"]!!.jsonPrimitive.content }.toSet()
         assertEquals(setOf("proxy", "direct", "block"), tags)
