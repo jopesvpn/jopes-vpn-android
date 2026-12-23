@@ -1,6 +1,9 @@
 package com.jopesvpn.network
 
 import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
 
 data class SavedConnection(
     val outbound: String,
@@ -11,8 +14,21 @@ data class SavedConnection(
 )
 
 class ConnectionStore(context: Context) {
-    private val prefs = context.applicationContext
-        .getSharedPreferences("jopes_connection", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs: SharedPreferences = createPrefs()
+
+    private fun createPrefs(): SharedPreferences {
+        val masterKey = MasterKey.Builder(appContext)
+            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+            .build()
+        return EncryptedSharedPreferences.create(
+            appContext,
+            PREFS_NAME,
+            masterKey,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+        )
+    }
 
     fun save(connection: SavedConnection) {
         prefs.edit()
@@ -36,7 +52,12 @@ class ConnectionStore(context: Context) {
         )
     }
 
+    fun clear() {
+        prefs.edit().clear().apply()
+    }
+
     private companion object {
+        const val PREFS_NAME = "jopes_connection_secure"
         const val KEY_OUTBOUND = "outbound"
         const val KEY_NAME = "name"
         const val KEY_DNS = "dns"

@@ -3,13 +3,17 @@ package com.jopesvpn.vpn
 data class SplitRoutingPlan(
     val allowed: List<String> = emptyList(),
     val disallowed: List<String> = emptyList(),
+    val invalidSelection: Boolean = false,
 )
 
 object SplitTunnel {
     fun routingPlan(mode: String, packages: Set<String>, ownPackage: String): SplitRoutingPlan {
         val targets = packages.filter { it.isNotBlank() && it != ownPackage }.sorted()
         return when (mode) {
-            "ONLY_SELECTED" -> SplitRoutingPlan(allowed = targets)
+            "ONLY_SELECTED" -> SplitRoutingPlan(
+                allowed = targets,
+                invalidSelection = targets.isEmpty(),
+            )
             "EXCLUDE_SELECTED" -> SplitRoutingPlan(disallowed = listOf(ownPackage) + targets)
             else -> SplitRoutingPlan(disallowed = listOf(ownPackage))
         }

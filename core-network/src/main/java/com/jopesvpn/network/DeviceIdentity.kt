@@ -2,13 +2,28 @@ package com.jopesvpn.network
 
 import android.content.Context
 import android.os.Build
+import android.provider.Settings
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
 import java.security.MessageDigest
 import java.util.UUID
 
 class DeviceIdentity(context: Context) {
     private val appContext = context.applicationContext
-    private val prefs = appContext
-        .getSharedPreferences("jopes_device", Context.MODE_PRIVATE)
+    private val prefs = createPrefs()
+
+    private fun createPrefs(): android.content.SharedPreferences {
+        val masterKey = MasterKey.Builder(appContext)
+            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+            .build()
+        return EncryptedSharedPreferences.create(
+            appContext,
+            PREFS_NAME,
+            masterKey,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+        )
+    }
 
     val hwid: String = prefs.getString(KEY_HWID, null) ?: createHwid().also {
         prefs.edit().putString(KEY_HWID, it).apply()
@@ -23,7 +38,15 @@ class DeviceIdentity(context: Context) {
     )
 
     private fun createHwid(): String {
-        val seed = "${Build.BOARD}|${Build.BRAND}|${Build.DEVICE}|${Build.MODEL}|${Build.ID}|${UUID.randomUUID()}"
+        val androidId = runCatching {
+            Settings.Secure.getString(appContext.contentResolver, Settings.Secure.ANDROID_ID)
+        }.getOrNull()?.trim().orEmpty()
+        val usable = androidId.length >= 8 && androidId != LEGACY_EMULATOR_ID && androidId.all { it.isLetterOrDigit() }
+        val seed = if (usable) {
+            "jopes-hwid-v2:$androidId:${Build.MANUFACTURER}:${Build.MODEL}"
+        } else {
+            "jopes-hwid-v2:${Build.BOARD}|${Build.BRAND}|${Build.DEVICE}|${Build.MODEL}|${Build.ID}|${UUID.randomUUID()}"
+        }
         val digest = MessageDigest.getInstance("SHA-256").digest(seed.toByteArray())
         return digest.joinToString("") { "%02x".format(it) }.take(32)
     }
@@ -33,6 +56,8 @@ class DeviceIdentity(context: Context) {
     }.getOrDefault("0.0.0")
 
     private companion object {
+        const val PREFS_NAME = "jopes_device_secure"
         const val KEY_HWID = "hwid"
+        const val LEGACY_EMULATOR_ID = "9774d56d682e549c"
     }
 }

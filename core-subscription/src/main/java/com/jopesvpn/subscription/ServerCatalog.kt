@@ -6,7 +6,38 @@ data class ServerProfile(
     val address: String,
     val port: Int,
     val outbound: kotlinx.serialization.json.JsonObject,
-)
+) {
+    val id: String
+        get() = Integer.toHexString("$protocol|$name|$address|$port".hashCode())
+}
+
+fun ServerProfile.uniqueDisplayName(occurrence: Int): String {
+    val base = country()
+    return if (occurrence > 1) "$base #$occurrence" else base
+}
+
+fun ServerProfile.roleBadge(): String {
+    val lower = protocol.lowercase()
+    return when {
+        lower == "hysteria" || lower == "hysteria2" || lower == "hy2" -> "Быстрый / LTE"
+        lower == "trojan" -> "Резервный TLS"
+        lower == "shadowsocks" -> "Лёгкий / Батарея"
+        lower == "vless" -> {
+            val stream = outbound["streamSettings"] as? kotlinx.serialization.json.JsonObject
+            val network = (stream?.get("network") as? kotlinx.serialization.json.JsonPrimitive)?.content
+            when (network) {
+                "xhttp" -> "Жёсткий DPI"
+                else -> "Макс. обход"
+            }
+        }
+        else -> protocolLabel()
+    }
+}
+
+fun ServerProfile.isBridge(): Boolean {
+    val lower = name.lowercase()
+    return lower.contains("мост") || lower.contains("bridge")
+}
 
 fun ServerProfile.flagEmoji(): String {
     val codePoints = name.codePoints().toArray()
@@ -43,7 +74,7 @@ fun ServerProfile.country(): String {
 fun ServerProfile.displayName(): String = stripFlags(name).ifBlank { address }
 
 fun ServerProfile.shortName(): String =
-    name.substringAfter('·', name).trim().ifBlank { protocol.uppercase() }
+    name.substringAfter('·', name).trim().replace("⚡", "").trim().ifBlank { protocol.uppercase() }
 
 
 fun ServerProfile.isUdpProtocol(): Boolean {
@@ -94,8 +125,9 @@ class ServerFilter(private val servers: List<ServerProfile>) {
         if (needle.isEmpty()) return servers
         return servers.filter {
             it.name.contains(needle, ignoreCase = true) ||
-                it.address.contains(needle, ignoreCase = true) ||
-                it.protocolLabel().contains(needle, ignoreCase = true)
+                it.country().contains(needle, ignoreCase = true) ||
+                it.protocolLabel().contains(needle, ignoreCase = true) ||
+                it.roleBadge().contains(needle, ignoreCase = true)
         }
     }
 }
@@ -115,6 +147,25 @@ fun ServerProfile.countryCode(): String? {
         lower.contains("нидер") || lower.contains("nether") -> "NL"
         lower.contains("финл") || lower.contains("finl") -> "FI"
         lower.contains("великобрит") || lower.contains("london") || lower.contains("британ") -> "GB"
+        lower.contains("сша") || lower.contains("usa") || lower.contains("америк") -> "US"
+        lower.contains("франц") || lower.contains("france") -> "FR"
+        lower.contains("польш") || lower.contains("poland") -> "PL"
+        lower.contains("турц") || lower.contains("turkey") -> "TR"
+        lower.contains("казах") || lower.contains("kazakh") -> "KZ"
+        lower.contains("сингапур") || lower.contains("singapore") -> "SG"
+        lower.contains("япон") || lower.contains("japan") -> "JP"
+        lower.contains("коре") || lower.contains("korea") -> "KR"
+        lower.contains("швейцар") || lower.contains("switz") -> "CH"
+        lower.contains("австр") || lower.contains("austria") -> "AT"
+        lower.contains("чех") || lower.contains("czech") -> "CZ"
+        lower.contains("эстон") || lower.contains("estonia") -> "EE"
+        lower.contains("латв") || lower.contains("latvia") -> "LV"
+        lower.contains("литв") || lower.contains("lithuan") -> "LT"
+        lower.contains("румын") || lower.contains("romania") -> "RO"
+        lower.contains("болгар") || lower.contains("bulgar") -> "BG"
+        lower.contains("серби") || lower.contains("serbia") -> "RS"
+        lower.contains("армян") || lower.contains("armenia") -> "AM"
+        lower.contains("грузи") || lower.contains("georgia") -> "GE"
         else -> null
     }
 }

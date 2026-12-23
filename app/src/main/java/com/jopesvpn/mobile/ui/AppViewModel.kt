@@ -6,22 +6,21 @@ import androidx.lifecycle.viewModelScope
 import com.jopesvpn.network.ApiException
 import com.jopesvpn.network.AppPreferences
 import com.jopesvpn.network.AppSettingsStore
+import com.jopesvpn.network.ConnectionStore
 import com.jopesvpn.network.DeviceIdentity
 import com.jopesvpn.network.JopesApi
 import com.jopesvpn.network.MobileWire
-import com.jopesvpn.network.SessionStore
-import com.jopesvpn.network.SplitTunnelMode
-import com.jopesvpn.network.SpeedPhase
-import com.jopesvpn.network.SpeedProgress
-import com.jopesvpn.network.SpeedResult
 import com.jopesvpn.network.ServerSpeedTester
+import com.jopesvpn.network.SessionStore
+import com.jopesvpn.network.SpeedPhase
+import com.jopesvpn.network.SplitTunnelMode
 import com.jopesvpn.network.PendingUpdate
 import com.jopesvpn.network.UpdateManager
 import com.jopesvpn.subscription.ServerProfile
-import com.jopesvpn.vpn.JopesVpnService
-import com.jopesvpn.subscription.pingPorts
 import com.jopesvpn.subscription.SubscriptionException
 import com.jopesvpn.subscription.SubscriptionParser
+import com.jopesvpn.subscription.pingPorts
+import com.jopesvpn.vpn.JopesVpnService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -46,8 +45,11 @@ data class ServerSpeedResult(
     val serverIndex: Int,
     val serverName: String,
     val pingMs: Int? = null,
+    val jitterMs: Int? = null,
+    val lossPercent: Int? = null,
     val downloadMbps: Double = 0.0,
     val uploadMbps: Double = 0.0,
+    val measuredAt: Long = 0L,
     val status: String = "Ожидание",
     val failed: Boolean = false,
 )
@@ -58,15 +60,19 @@ data class SpeedUiState(
     val phase: SpeedPhase = SpeedPhase.Done,
     val progress: Float = 0f,
     val pingMs: Int? = null,
+    val jitterMs: Int? = null,
+    val lossPercent: Int? = null,
     val liveDownloadMbps: Double = 0.0,
     val liveUploadMbps: Double = 0.0,
-    val result: SpeedResult? = null,
+    val result: com.jopesvpn.network.SpeedResult? = null,
     val error: String? = null,
     val currentIndex: Int = -1,
     val currentName: String? = null,
     val completed: Int = 0,
     val total: Int = 0,
     val results: List<ServerSpeedResult> = emptyList(),
+    val pendingConfirmIndex: Int? = null,
+    val pendingMeasureAll: Boolean = false,
 )
 
 @Immutable
@@ -98,6 +104,7 @@ data class AppUiState(
     val updateNeedsPermission: Boolean = false,
     val telegramId: Long? = null,
     val username: String? = null,
+    val skippedNodes: Int = 0,
 )
 
 class AppViewModel(
@@ -108,6 +115,7 @@ class AppViewModel(
     private val speedTester: ServerSpeedTester,
     private val deviceIdentity: DeviceIdentity,
     private val updateManager: UpdateManager,
+    private val connectionStore: ConnectionStore,
 ) : ViewModel() {
     private val _state = MutableStateFlow(
         AppUiState(
@@ -122,6 +130,7 @@ class AppViewModel(
     private var pingsJob: Job? = null
     private var activePingJob: Job? = null
     private var idlePingJob: Job? = null
+    private var speedJob: Job? = null
     private var monitoring = false
     private val pingSamples = mutableMapOf<String, MutableList<Int>>()
     private val pingFailures = mutableMapOf<String, Int>()
@@ -179,8 +188,14 @@ class AppViewModel(
                 val subscription = api.subscription()
                 val url = subscription.url
                     ?: throw SubscriptionException("В подписке нет ссылки на серверы.")
-                val servers = parser.parse(api.fetchText(url, deviceIdentity.remnawaveHeaders()))
+                val response = api.fetchSubscription(url, deviceIdentity.remnawaveHeaders())
+                val parsed = parser.parseDetailed(response.body)
+                val servers = parsed.profiles
                 val plans = runCatching { api.plans() }.getOrNull()
+                settingsStore.setLastSubscriptionUpdatedAt(System.currentTimeMillis())
+                response.updateInterval?.let { hours ->
+                    if (hours in 1..24) settingsStore.setRefreshInterval(hours)
+                }
                 _state.update {
                     it.copy(
                         loading = false,
@@ -188,8 +203,10 @@ class AppViewModel(
                         error = null,
                         subscription = subscription,
                         servers = servers,
+                        skippedNodes = parsed.skipped,
                         plans = plans?.plans ?: it.plans,
                         botUrl = plans?.botUrl ?: subscription.botUrl ?: it.botUrl,
+                        preferences = settingsStore.preferences.value,
                         selectedServer = it.selectedServer.coerceIn(0, servers.lastIndex),
                         pingSamples = it.pingSamples.filterKeys { name -> servers.any { server -> server.name == name } },
                         pingUnreachable = it.pingUnreachable.filterTo(mutableSetOf()) { name -> servers.any { server -> server.name == name } },
@@ -207,11 +224,7 @@ class AppViewModel(
                     }
                 } else {
                     _state.update {
-                        it.copy(
-                            loading = false,
-                            refreshing = false,
-                            error = friendly(error),
-                        )
+                        it.copy(loading = false, refreshing = false, error = friendly(error))
                     }
                 }
             } catch (error: SubscriptionException) {
@@ -254,6 +267,11 @@ class AppViewModel(
         return best
     }
 
+    fun toggleFavorite(id: String) {
+        settingsStore.toggleFavorite(id)
+        _state.update { it.copy(preferences = settingsStore.preferences.value) }
+    }
+
     fun startPingMonitoring() {
         if (monitoring) return
         monitoring = true
@@ -279,7 +297,7 @@ class AppViewModel(
                     continue
                 }
                 val ms = probeLocked(server)
-                recordPing(server.name, ms, active = true)
+                recordPing(server.name, ms)
                 delay(ACTIVE_PING_INTERVAL_MS)
             }
         }
@@ -297,14 +315,14 @@ class AppViewModel(
                 if (others.isNotEmpty()) {
                     others.map { server ->
                         async(Dispatchers.IO) { server.name to probeLocked(server) }
-                    }.awaitAll().forEach { (name, ms) -> recordPing(name, ms, active = false) }
+                    }.awaitAll().forEach { (name, ms) -> recordPing(name, ms) }
                 }
                 delay(IDLE_PING_INTERVAL_MS)
             }
         }
     }
 
-    private fun recordPing(name: String, ms: Int?, active: Boolean) {
+    private fun recordPing(name: String, ms: Int?) {
         val samples = pingSamples.getOrPut(name) { mutableListOf() }
         if (ms != null) {
             samples += ms
@@ -315,12 +333,12 @@ class AppViewModel(
         }
         val failures = pingFailures[name] ?: 0
         val unreachable = failures >= UNREACHABLE_FAILURES
-        val window = if (active) samples.takeLast(SMOOTH_WINDOW) else samples.takeLast(1)
-        val smoothed = if (window.isNotEmpty() && !unreachable) window.average().roundToInt() else null
+        val window = samples.takeLast(SMOOTH_WINDOW).sorted()
+        val median = if (window.isNotEmpty() && !unreachable) window[window.size / 2] else null
         _state.update { state ->
             val pings = when {
                 unreachable -> state.pings + (name to null)
-                smoothed != null -> state.pings + (name to smoothed)
+                median != null -> state.pings + (name to median)
                 else -> state.pings
             }
             state.copy(
@@ -352,6 +370,11 @@ class AppViewModel(
         _state.update { it.copy(connectedServer = serverName) }
     }
 
+    fun setShowIp(enabled: Boolean) {
+        settingsStore.setShowIp(enabled)
+        _state.update { it.copy(preferences = settingsStore.preferences.value) }
+    }
+
     fun setSplitMode(mode: SplitTunnelMode) {
         settingsStore.setSplitMode(mode)
         _state.update { it.copy(preferences = settingsStore.preferences.value) }
@@ -362,8 +385,8 @@ class AppViewModel(
         _state.update { it.copy(preferences = settingsStore.preferences.value) }
     }
 
-    fun setCustomDns(value: String) {
-        settingsStore.setCustomDns(value)
+    fun setCustomDns(value: String, preset: com.jopesvpn.network.DnsPreset) {
+        settingsStore.setCustomDns(value, preset)
         _state.update { it.copy(preferences = settingsStore.preferences.value) }
     }
 
@@ -372,12 +395,114 @@ class AppViewModel(
         _state.update { it.copy(preferences = settingsStore.preferences.value) }
     }
 
-    fun measureSpeed(serverIndex: Int) {
+    fun setRefreshInterval(hours: Int) {
+        settingsStore.setRefreshInterval(hours)
+        _state.update { it.copy(preferences = settingsStore.preferences.value) }
+    }
+
+    fun setTheme(mode: com.jopesvpn.network.ThemeMode) {
+        settingsStore.setTheme(mode)
+        _state.update { it.copy(preferences = settingsStore.preferences.value) }
+    }
+
+    fun setLanguage(language: com.jopesvpn.network.AppLanguage) {
+        settingsStore.setLanguage(language)
+        _state.update { it.copy(preferences = settingsStore.preferences.value) }
+    }
+
+    fun setAdBlock(enabled: Boolean) {
+        settingsStore.setAdBlock(enabled)
+        _state.update { it.copy(preferences = settingsStore.preferences.value) }
+    }
+
+    fun setLanBypass(enabled: Boolean) {
+        settingsStore.setLanBypass(enabled)
+        _state.update { it.copy(preferences = settingsStore.preferences.value) }
+    }
+
+    fun setIpv6Protection(enabled: Boolean) {
+        settingsStore.setIpv6Protection(enabled)
+        _state.update { it.copy(preferences = settingsStore.preferences.value) }
+    }
+
+    fun setAutoConnectOnBoot(enabled: Boolean) {
+        settingsStore.setAutoConnectOnBoot(enabled)
+        _state.update { it.copy(preferences = settingsStore.preferences.value) }
+    }
+
+    fun setNotificationSpeed(enabled: Boolean) {
+        settingsStore.setNotificationSpeed(enabled)
+        _state.update { it.copy(preferences = settingsStore.preferences.value) }
+    }
+
+    fun setAppIcon(mode: com.jopesvpn.network.AppIconMode) {
+        settingsStore.setAppIcon(mode)
+        _state.update { it.copy(preferences = settingsStore.preferences.value) }
+    }
+
+    fun requestMeasure(serverIndex: Int) {
         val servers = _state.value.servers
         if (_state.value.speed.running || servers.isEmpty()) return
         val index = serverIndex.coerceIn(0, servers.lastIndex)
         val server = servers[index]
-        viewModelScope.launch {
+        val vpn = JopesVpnService.state.value
+        val needsDisconnect = vpn.active && vpn.serverName != null && vpn.serverName != server.name
+        if (needsDisconnect) {
+            _state.update { it.copy(speed = it.speed.copy(pendingConfirmIndex = index, error = null)) }
+            return
+        }
+        startMeasure(index)
+    }
+
+    fun confirmPendingMeasure() {
+        val pending = _state.value.speed.pendingConfirmIndex ?: return
+        _state.update { it.copy(speed = it.speed.copy(pendingConfirmIndex = null)) }
+        startMeasure(pending)
+    }
+
+    fun dismissPendingMeasure() {
+        _state.update { it.copy(speed = it.speed.copy(pendingConfirmIndex = null, pendingMeasureAll = false)) }
+    }
+
+    fun requestMeasureAll() {
+        val current = _state.value
+        if (current.speed.running || current.servers.isEmpty()) return
+        val vpn = JopesVpnService.state.value
+        if (vpn.active) {
+            _state.update { it.copy(speed = it.speed.copy(pendingMeasureAll = true)) }
+            return
+        }
+        startMeasureAll()
+    }
+
+    fun confirmMeasureAll() {
+        _state.update { it.copy(speed = it.speed.copy(pendingMeasureAll = false)) }
+        startMeasureAll()
+    }
+
+    fun cancelMeasure() {
+        speedJob?.cancel()
+        speedJob = null
+        _state.update {
+            it.copy(
+                speed = it.speed.copy(
+                    running = false,
+                    phase = SpeedPhase.Done,
+                    pendingConfirmIndex = null,
+                    pendingMeasureAll = false,
+                    results = it.speed.results.map { r ->
+                        if (r.status == "Проверка…") r.copy(status = "Отменено") else r
+                    },
+                )
+            )
+        }
+    }
+
+    private fun startMeasure(index: Int) {
+        val servers = _state.value.servers
+        val server = servers.getOrNull(index) ?: return
+        speedJob?.cancel()
+        speedJob = viewModelScope.launch {
             _state.update {
                 it.copy(
                     speed = SpeedUiState(
@@ -390,65 +515,109 @@ class AppViewModel(
                     )
                 )
             }
-            try {
-                val json = kotlinx.serialization.json.Json.encodeToString(
-                    kotlinx.serialization.json.JsonObject.serializer(),
-                    server.outbound,
+            runSingleMeasure(index, server)
+        }
+    }
+
+    private fun startMeasureAll() {
+        val servers = _state.value.servers
+        if (servers.isEmpty()) return
+        speedJob?.cancel()
+        speedJob = viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    speed = SpeedUiState(
+                        running = true,
+                        phase = SpeedPhase.Ping,
+                        total = servers.size,
+                        completed = 0,
+                        results = servers.mapIndexed { idx, s -> ServerSpeedResult(idx, s.name, status = "Ожидание") },
+                    )
                 )
-                val activePort = if (JopesVpnService.state.value.active) JopesVpnService.SOCKS_PORT else null
-                val outcome = speedTester.measure(json, activeProxyPort = activePort) { progress ->
-                    _state.update { current ->
-                        current.copy(
-                            speed = current.speed.copy(
-                                running = true,
-                                phase = progress.phase,
-                                progress = progress.fraction,
-                                pingMs = progress.pingMs ?: current.speed.pingMs,
-                                liveDownloadMbps = progress.downloadMbps,
-                                liveUploadMbps = progress.uploadMbps,
-                            )
-                        )
-                    }
-                }
-                val result = outcome.result
+            }
+            servers.forEachIndexed { index, server ->
+                if (!isActive) return@launch
+                _state.update { it.copy(speed = it.speed.copy(currentIndex = index, currentName = server.name, phase = SpeedPhase.Ping, progress = 0f, liveDownloadMbps = 0.0, liveUploadMbps = 0.0, pingMs = null)) }
+                runSingleMeasure(index, server, updateSummary = false)
+                _state.update { it.copy(speed = it.speed.copy(completed = index + 1)) }
+            }
+            _state.update { it.copy(speed = it.speed.copy(running = false, phase = SpeedPhase.Done)) }
+        }
+    }
+
+    private suspend fun runSingleMeasure(index: Int, server: ServerProfile, updateSummary: Boolean = true) {
+        try {
+            val json = XrayConfigEncoder.encode(server)
+            val prefs = _state.value.preferences
+            val accurate = prefs.speedMode == "accurate"
+            val downloadSeconds = if (accurate) 5.0 else 2.5
+            val uploadSeconds = if (accurate) 4.0 else 2.0
+            val vpn = JopesVpnService.state.value
+            val activePort = if (vpn.active && vpn.serverName == server.name) JopesVpnService.SOCKS_PORT else null
+            val outcome = speedTester.measure(
+                outboundJson = json,
+                activeProxyPort = activePort,
+                adBlock = prefs.adBlock,
+                lanBypass = prefs.lanBypass,
+                downloadSeconds = downloadSeconds,
+                uploadSeconds = uploadSeconds,
+            ) { progress ->
                 _state.update { current ->
-                    val updated = current.speed.results.map {
-                        if (it.serverIndex != index) it
-                        else if (result == null) {
-                            it.copy(status = outcome.error ?: "Сервер недоступен", failed = true)
-                        } else {
-                            it.copy(
-                                pingMs = result.pingMs,
-                                downloadMbps = result.downloadMbps,
-                                uploadMbps = result.uploadMbps,
-                                status = "Готово",
-                                failed = false,
-                            )
-                        }
-                    }
                     current.copy(
                         speed = current.speed.copy(
-                            running = false,
-                            phase = SpeedPhase.Done,
-                            completed = 1,
-                            results = updated,
-                            result = result ?: current.speed.result,
-                            error = if (result == null) outcome.error ?: "Не удалось выполнить замер." else null,
+                            running = true,
+                            phase = progress.phase,
+                            progress = progress.fraction,
+                            pingMs = progress.pingMs ?: current.speed.pingMs,
+                            jitterMs = progress.jitterMs ?: current.speed.jitterMs,
+                            lossPercent = progress.lossPercent ?: current.speed.lossPercent,
+                            liveDownloadMbps = progress.downloadMbps,
+                            liveUploadMbps = progress.uploadMbps,
                         )
                     )
                 }
-            } catch (error: kotlinx.coroutines.CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                _state.update {
-                    it.copy(
-                        speed = it.speed.copy(
-                            running = false,
-                            phase = SpeedPhase.Done,
-                            error = "Не удалось выполнить замер. Проверь соединение и повтори.",
+            }
+            val result = outcome.result
+            _state.update { current ->
+                val updated = current.speed.results.map {
+                    if (it.serverIndex != index) it
+                    else if (result == null) {
+                        it.copy(status = outcome.error ?: "Сервер недоступен", failed = true)
+                    } else {
+                        it.copy(
+                            pingMs = result.pingMs,
+                            jitterMs = result.jitterMs,
+                            lossPercent = result.lossPercent,
+                            downloadMbps = result.downloadMbps,
+                            uploadMbps = result.uploadMbps,
+                            measuredAt = result.measuredAt,
+                            status = "Готово",
+                            failed = false,
                         )
-                    )
+                    }
                 }
+                current.copy(
+                    speed = current.speed.copy(
+                        running = if (updateSummary) false else current.speed.running,
+                        phase = if (updateSummary) SpeedPhase.Done else current.speed.phase,
+                        completed = if (updateSummary) 1 else current.speed.completed,
+                        results = updated,
+                        result = if (updateSummary) (result ?: current.speed.result) else current.speed.result,
+                        error = if (updateSummary && result == null) outcome.error ?: "Не удалось выполнить замер." else current.speed.error,
+                    )
+                )
+            }
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            _state.update {
+                it.copy(
+                    speed = it.speed.copy(
+                        running = if (updateSummary) false else it.speed.running,
+                        phase = if (updateSummary) SpeedPhase.Done else it.speed.phase,
+                        error = "Не удалось выполнить замер. Проверь соединение и повтори.",
+                    )
+                )
             }
         }
     }
@@ -460,12 +629,9 @@ class AppViewModel(
         pingsJob = viewModelScope.launch {
             _state.update { it.copy(pingRefreshing = true) }
             try {
-                val selectedIndex = _state.value.selectedServer
-                servers.mapIndexed { index, server ->
-                    async(Dispatchers.IO) { index to (server.name to probeLocked(server)) }
-                }.awaitAll().forEach { (index, pair) ->
-                    recordPing(pair.first, pair.second, active = index == selectedIndex)
-                }
+                servers.map { server ->
+                    async(Dispatchers.IO) { server.name to probeLocked(server) }
+                }.awaitAll().forEach { (name, ms) -> recordPing(name, ms) }
             } finally {
                 _state.update { it.copy(pingRefreshing = false) }
             }
@@ -571,6 +737,7 @@ class AppViewModel(
         viewModelScope.launch {
             runCatching { api.logout() }
             sessionStore.clear()
+            connectionStore.clear()
             _state.value = AppUiState(
                 loggedIn = false,
                 preferences = settingsStore.preferences.value,
@@ -583,7 +750,7 @@ class AppViewModel(
         const val IDLE_PING_INTERVAL_MS = 12000L
         const val PING_TIMEOUT_MS = 1800
         const val MAX_PING_SAMPLES = 20
-        const val SMOOTH_WINDOW = 4
+        const val SMOOTH_WINDOW = 3
         const val UNREACHABLE_FAILURES = 3
     }
 
@@ -594,4 +761,12 @@ class AppViewModel(
         400 -> error.message.orEmpty()
         else -> error.message?.takeIf { it.isNotBlank() } ?: "Сервис временно недоступен. Попробуй позже."
     }
+}
+
+object XrayConfigEncoder {
+    fun encode(server: ServerProfile): String =
+        kotlinx.serialization.json.Json.encodeToString(
+            kotlinx.serialization.json.JsonObject.serializer(),
+            server.outbound,
+        )
 }

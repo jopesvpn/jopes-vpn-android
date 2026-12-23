@@ -21,10 +21,11 @@ fun PingSparkline(
     height: Dp = 24.dp,
     width: Dp = 72.dp,
 ) {
+    val outline = JopesColors.Outline
     if (samples.size < 2) {
         Canvas(modifier = modifier.size(width, height)) {
             drawLine(
-                color = JopesColors.Outline,
+                color = outline,
                 start = Offset(0f, size.height / 2f),
                 end = Offset(size.width, size.height / 2f),
                 strokeWidth = 1.5.dp.toPx(),
@@ -46,11 +47,7 @@ fun PingSparkline(
             val y = size.height - 3.dp.toPx() - normalized * (size.height - 6.dp.toPx())
             if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
-        drawPath(
-            path = path,
-            color = color,
-            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
-        )
+        drawPath(path = path, color = color, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
         val last = visible.last()
         val lastNormalized = ((last - minValue) / span).coerceIn(0f, 1f)
         drawCircle(

@@ -1,9 +1,5 @@
 package com.jopesvpn.mobile.ui.screens
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,17 +15,14 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -40,13 +33,13 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.jopesvpn.mobile.ui.AppUiState
 import com.jopesvpn.mobile.ui.ServerSpeedResult
 import com.jopesvpn.mobile.ui.SpeedUiState
 import com.jopesvpn.mobile.ui.components.ServerFlag
 import com.jopesvpn.mobile.ui.components.SkeletonBox
 import com.jopesvpn.mobile.ui.formatSpeed
+import com.jopesvpn.mobile.ui.formatTimestamp
 import com.jopesvpn.mobile.ui.theme.JopesColors
 import com.jopesvpn.mobile.ui.theme.TabularNumbers
 import com.jopesvpn.network.SpeedPhase
@@ -57,8 +50,14 @@ import com.jopesvpn.subscription.protocolLabel
 fun SpeedScreen(
     state: AppUiState,
     onMeasure: (Int) -> Unit,
+    onMeasureAll: () -> Unit,
+    onConfirmMeasure: () -> Unit,
+    onDismissMeasure: () -> Unit,
+    onConfirmMeasureAll: () -> Unit,
+    onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = JopesColors.palette
     val speed = state.speed
     val servers = state.servers
     val selectedIndex = state.selectedServer.coerceIn(0, (servers.size - 1).coerceAtLeast(0))
@@ -66,52 +65,83 @@ fun SpeedScreen(
     val currentResult = speed.results.firstOrNull { it.serverIndex == selectedIndex }
     val finished = !speed.running && currentResult != null && !currentResult.failed && currentResult.status == "Готово"
 
+    if (speed.pendingConfirmIndex != null) {
+        val target = servers.getOrNull(speed.pendingConfirmIndex)
+        AlertDialog(
+            onDismissRequest = onDismissMeasure,
+            containerColor = palette.surface1,
+            title = { Text("VPN будет переключён", color = palette.textPrimary) },
+            text = {
+                Text(
+                    "Для замера другого сервера при активном VPN замер пойдёт через текущий туннель. Выбранный: ${target?.country() ?: "сервер"}.",
+                    color = palette.textSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = onConfirmMeasure) { Text("Продолжить", color = palette.brand) }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissMeasure) { Text("Отмена", color = palette.textSecondary) }
+            },
+        )
+    }
+    if (speed.pendingMeasureAll) {
+        AlertDialog(
+            onDismissRequest = onDismissMeasure,
+            containerColor = palette.surface1,
+            title = { Text("Замерить все серверы?", color = palette.textPrimary) },
+            text = {
+                Text(
+                    "Замер всех ${servers.size} серверов потратит трафик (~50 МБ на сервер). Продолжить?",
+                    color = palette.textSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = onConfirmMeasureAll) { Text("Замерить", color = palette.brand) }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissMeasure) { Text("Отмена", color = palette.textSecondary) }
+            },
+        )
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(JopesColors.Background)
+            .background(palette.background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(12.dp))
         Text(
             text = "Тест скорости",
             style = MaterialTheme.typography.headlineMedium,
-            color = JopesColors.TextPrimary,
+            color = palette.textPrimary,
         )
         Spacer(Modifier.height(4.dp))
         Text(
             text = "Замер через выбранный сервер",
             style = MaterialTheme.typography.bodySmall,
-            color = JopesColors.TextSecondary,
+            color = palette.textSecondary,
         )
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(16.dp))
 
         if (selected == null) {
             if (state.loading) {
                 SkeletonBox(Modifier.fillMaxWidth().height(88.dp))
             } else {
-                Text(
-                    text = "Серверы ещё не загружены",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = JopesColors.TextSecondary,
-                )
+                Text("Серверы ещё не загружены", style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
             }
-            Spacer(Modifier.height(112.dp))
+            Spacer(Modifier.height(24.dp))
             return
         }
 
         ServerRow(server = selected)
 
-        Spacer(Modifier.height(14.dp))
-        ResultCard(
-            result = currentResult,
-            speed = speed,
-            finished = finished,
-            running = speed.running,
-        )
+        Spacer(Modifier.height(12.dp))
+        ResultCard(result = currentResult, speed = speed, finished = finished, running = speed.running)
 
         if (!speed.running && currentResult?.failed == true) {
             Spacer(Modifier.height(12.dp))
@@ -121,132 +151,136 @@ fun SpeedScreen(
             )
         }
 
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(16.dp))
         MeasureButton(
             running = speed.running,
             hasResult = finished,
-            onClick = { onMeasure(selectedIndex) },
+            onClick = { if (speed.running) onCancel() else onMeasure(selectedIndex) },
         )
 
-        Spacer(Modifier.height(24.dp))
-        Text(
-            text = "Другие серверы",
-            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
-            color = JopesColors.TextSecondary,
-            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
-        )
+        Spacer(Modifier.height(22.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Сравнить другие серверы",
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.textSecondary,
+            )
+            Text(
+                text = if (speed.running && speed.total > 1) "${speed.completed}/${speed.total}" else "Замерить все",
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.brand,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = !speed.running, onClick = onMeasureAll)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(JopesColors.Surface)
-                .border(1.dp, JopesColors.Outline, RoundedCornerShape(20.dp)),
+                .clip(RoundedCornerShape(16.dp))
+                .background(palette.surface1)
+                .border(1.dp, palette.border, RoundedCornerShape(16.dp)),
         ) {
             servers.forEachIndexed { index, server ->
+                if (index == selectedIndex) return@forEachIndexed
                 if (index > 0) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 14.dp)
                             .height(1.dp)
-                            .background(JopesColors.Outline)
+                            .background(palette.border)
                     )
                 }
-                val isSelected = index == selectedIndex
                 val rowResult = speed.results.firstOrNull { it.serverIndex == index }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(if (isSelected) JopesColors.AccentStart.copy(alpha = 0.07f) else Color.Transparent)
                         .clickable(enabled = !speed.running) { onMeasure(index) }
                         .padding(horizontal = 14.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    ServerFlag(server = server, size = 30.dp)
+                    ServerFlag(server = server, size = 28.dp)
                     Spacer(Modifier.size(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
                             text = server.country(),
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = JopesColors.TextPrimary,
+                            color = palette.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = server.protocolLabel(),
                             style = MaterialTheme.typography.labelSmall,
-                            color = JopesColors.TextSecondary,
+                            color = palette.textSecondary,
                             maxLines = 1,
                         )
                     }
-                    if (rowResult != null) {
-                        if (rowResult.failed) {
-                            Text(
-                                text = "Недоступен",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = JopesColors.Error,
-                            )
-                        } else if (rowResult.status == "Готово") {
-                            Text(
-                                text = "↓ ${formatSpeed(rowResult.downloadMbps)}",
-                                style = TabularNumbers.merge(MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)),
-                                color = JopesColors.TextPrimary,
-                                maxLines = 1,
-                            )
-                        } else {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                strokeWidth = 2.dp,
-                                color = JopesColors.AccentStart,
-                            )
-                        }
-                    } else if (isSelected && speed.running) {
-                        CircularProgressIndicator(
+                    when {
+                        rowResult?.failed == true -> Text("Недоступен", style = MaterialTheme.typography.labelSmall, color = palette.danger)
+                        rowResult?.status == "Готово" -> Text(
+                            text = "${formatSpeed(rowResult.downloadMbps)} Мбит/с",
+                            style = TabularNumbers.merge(MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)),
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                        )
+                        rowResult?.status == "Проверка…" -> CircularProgressIndicator(
                             modifier = Modifier.size(14.dp),
                             strokeWidth = 2.dp,
-                            color = JopesColors.AccentStart,
+                            color = palette.brand,
                         )
-                    } else {
-                        Text(
+                        else -> Text(
                             text = "Замерить",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (isSelected) JopesColors.AccentStart else JopesColors.TextSecondary,
+                            color = palette.brand,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(palette.brandTint)
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
                         )
                     }
                 }
             }
         }
 
-        Spacer(Modifier.height(112.dp))
+        Spacer(Modifier.height(24.dp))
     }
 }
 
 @Composable
 private fun ServerRow(server: com.jopesvpn.subscription.ServerProfile) {
+    val palette = JopesColors.palette
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(JopesColors.Surface)
-            .border(1.dp, JopesColors.Outline, RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .background(palette.surface1)
+            .border(1.dp, palette.border, RoundedCornerShape(16.dp))
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ServerFlag(server = server, size = 42.dp)
+        ServerFlag(server = server, size = 40.dp)
         Spacer(Modifier.size(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 text = server.country(),
                 style = MaterialTheme.typography.titleMedium,
-                color = JopesColors.TextPrimary,
+                color = palette.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "${server.protocolLabel()} · ${server.address}:${server.port}",
-                style = TabularNumbers.merge(MaterialTheme.typography.labelSmall.copy(color = JopesColors.TextSecondary)),
+                text = server.protocolLabel(),
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.textSecondary,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -259,121 +293,87 @@ private fun ResultCard(
     finished: Boolean,
     running: Boolean,
 ) {
+    val palette = JopesColors.palette
     val download = if (running && speed.phase == SpeedPhase.Download) speed.liveDownloadMbps else result?.downloadMbps ?: 0.0
     val upload = if (running && speed.phase == SpeedPhase.Upload) speed.liveUploadMbps else result?.uploadMbps ?: 0.0
     val ping = (if (running) speed.pingMs else null) ?: result?.pingMs
+    val jitter = (if (running) speed.jitterMs else null) ?: result?.jitterMs
+    val loss = (if (running) speed.lossPercent else null) ?: result?.lossPercent
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(JopesColors.Surface)
-            .border(1.dp, JopesColors.Outline, RoundedCornerShape(22.dp))
-            .padding(18.dp),
+            .clip(RoundedCornerShape(16.dp))
+            .background(palette.surface1)
+            .border(1.dp, palette.border, RoundedCornerShape(16.dp))
+            .padding(16.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column {
-                Text(
-                    text = when {
-                        running && speed.phase == SpeedPhase.Ping -> "Проверка пинга"
-                        running && speed.phase == SpeedPhase.Download -> "Скачивание"
-                        running && speed.phase == SpeedPhase.Upload -> "Отдача"
-                        finished -> "Результат"
-                        result?.failed == true -> "Ошибка"
-                        else -> "Готов к замеру"
-                    },
-                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
-                    color = JopesColors.TextSecondary,
-                )
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        text = formatSpeed(download),
-                        style = TabularNumbers.merge(
-                            MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold)
-                        ),
-                        color = if (running && speed.phase == SpeedPhase.Download) JopesColors.AccentStart else JopesColors.TextPrimary,
-                        maxLines = 1,
-                    )
-                    Spacer(Modifier.size(5.dp))
-                    Text(
-                        text = "Мбит/с",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = JopesColors.TextSecondary,
-                        modifier = Modifier.padding(bottom = 5.dp),
-                    )
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(CircleShape)
-                    .background(if (running) JopesColors.SurfaceRaised else JopesColors.AccentStart.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (running) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.5.dp,
-                        color = JopesColors.AccentStart,
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Speed,
-                        contentDescription = null,
-                        tint = JopesColors.AccentStart,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            }
+        Text(
+            text = when {
+                running && speed.phase == SpeedPhase.Ping -> "Проверка пинга"
+                running && speed.phase == SpeedPhase.Download -> "↓ Скачивание"
+                running && speed.phase == SpeedPhase.Upload -> "↑ Отдача"
+                finished -> "Результат"
+                result?.failed == true -> "Ошибка"
+                else -> "Готов к замеру"
+            },
+            style = MaterialTheme.typography.labelMedium,
+            color = palette.textSecondary,
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = formatSpeed(download),
+                style = TabularNumbers.merge(MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Bold)),
+                color = if (running && speed.phase == SpeedPhase.Download) palette.brand else palette.textPrimary,
+                maxLines = 1,
+            )
+            Spacer(Modifier.size(6.dp))
+            Text(
+                text = "Мбит/с",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.textSecondary,
+                modifier = Modifier.padding(bottom = 6.dp),
+            )
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(14.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            MetricTile(
-                label = "Пинг",
-                value = ping?.let { "$it мс" } ?: "—",
-                active = running && speed.phase == SpeedPhase.Ping,
-                modifier = Modifier.weight(1f),
-            )
-            MetricTile(
-                label = "↓ Приём",
-                value = formatSpeed(download),
-                active = running && speed.phase == SpeedPhase.Download,
-                modifier = Modifier.weight(1f),
-            )
-            MetricTile(
-                label = "↑ Отдача",
-                value = formatSpeed(upload),
-                active = running && speed.phase == SpeedPhase.Upload,
-                modifier = Modifier.weight(1f),
+            MetricTile("↑ Отдача", "${formatSpeed(upload)} Мбит/с", running && speed.phase == SpeedPhase.Upload, Modifier.weight(1f))
+            MetricTile("Пинг", ping?.let { "$it мс" } ?: "—", running && speed.phase == SpeedPhase.Ping, Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            MetricTile("Джиттер", jitter?.let { "$it мс" } ?: "—", false, Modifier.weight(1f))
+            MetricTile("Потери", loss?.let { "$it%" } ?: "—", false, Modifier.weight(1f))
+        }
+        if (result?.measuredAt != null && result.measuredAt > 0L && !running) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "Замерено: ${formatTimestamp(result.measuredAt)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.textTertiary,
             )
         }
         if (running) {
-            Spacer(Modifier.height(14.dp))
-            val progress by animateFloatAsState(
-                targetValue = speed.progress.coerceIn(0f, 1f),
-                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessLow),
-                label = "speedProgress",
-            )
+            Spacer(Modifier.height(12.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(6.dp)
                     .clip(RoundedCornerShape(3.dp))
-                    .background(JopesColors.SurfaceRaised)
+                    .background(palette.surface2)
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(progress.coerceAtLeast(0.04f))
+                        .fillMaxWidth(speed.progress.coerceIn(0f, 1f).coerceAtLeast(0.04f))
                         .height(6.dp)
                         .clip(RoundedCornerShape(3.dp))
-                        .background(JopesColors.AccentGradient)
+                        .background(palette.brand)
                 )
             }
         }
@@ -381,92 +381,76 @@ private fun ResultCard(
 }
 
 @Composable
-private fun MetricTile(
-    label: String,
-    value: String,
-    active: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val background by animateColorAsState(
-        targetValue = if (active) JopesColors.AccentStart.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.04f),
-        label = "metricBg",
-    )
+private fun MetricTile(label: String, value: String, active: Boolean, modifier: Modifier = Modifier) {
+    val palette = JopesColors.palette
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(background)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (active) palette.brandTint else palette.surface2)
             .padding(horizontal = 10.dp, vertical = 10.dp),
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = if (active) JopesColors.AccentStart else JopesColors.TextSecondary,
+            color = if (active) palette.brand else palette.textSecondary,
             maxLines = 1,
         )
         Spacer(Modifier.height(2.dp))
         Text(
             text = value,
             style = TabularNumbers.merge(MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)),
-            color = JopesColors.TextPrimary,
+            color = palette.textPrimary,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
 @Composable
 private fun ErrorNote(text: String, onRetry: () -> Unit) {
+    val palette = JopesColors.palette
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(JopesColors.Error.copy(alpha = 0.12f))
-            .border(1.dp, JopesColors.Error.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
+            .background(palette.dangerTint)
+            .border(1.dp, palette.danger.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodySmall,
-            color = JopesColors.TextPrimary,
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(Modifier.width(8.dp))
+        Text(text = text, style = MaterialTheme.typography.bodySmall, color = palette.textPrimary, modifier = Modifier.weight(1f))
+        Spacer(Modifier.size(8.dp))
         Text(
             text = "Повторить",
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = JopesColors.Error,
-            modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .clickable(onClick = onRetry)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = palette.danger,
+            modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onRetry).padding(horizontal = 8.dp, vertical = 6.dp),
         )
     }
 }
 
 @Composable
 private fun MeasureButton(running: Boolean, hasResult: Boolean, onClick: () -> Unit) {
+    val palette = JopesColors.palette
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(54.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(if (running) SolidColor(JopesColors.SurfaceRaised) else JopesColors.ButtonGradient)
-            .clickable(enabled = !running, onClick = onClick),
+            .height(52.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (running) SolidColor(palette.surface2) else SolidColor(palette.brand))
+            .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         if (running) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(22.dp),
-                strokeWidth = 2.5.dp,
-                color = JopesColors.TextSecondary,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.5.dp, color = palette.textSecondary)
+                Spacer(Modifier.size(8.dp))
+                Text("Отменить", style = MaterialTheme.typography.labelLarge, color = palette.textPrimary)
+            }
         } else {
             Text(
                 text = if (hasResult) "Повторить замер" else "Начать замер",
-                style = MaterialTheme.typography.labelLarge.copy(
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                ),
+                style = MaterialTheme.typography.labelLarge.copy(color = palette.brandInk, fontWeight = FontWeight.Bold),
             )
         }
     }

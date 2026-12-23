@@ -17,22 +17,27 @@ data class SpeedProgress(
     val phase: SpeedPhase = SpeedPhase.Ping,
     val fraction: Float = 0f,
     val pingMs: Int? = null,
+    val jitterMs: Int? = null,
+    val lossPercent: Int? = null,
     val downloadMbps: Double = 0.0,
     val uploadMbps: Double = 0.0,
 )
 
 data class SpeedResult(
     val pingMs: Int,
+    val jitterMs: Int = 0,
+    val lossPercent: Int = 0,
     val downloadMbps: Double,
     val uploadMbps: Double,
+    val measuredAt: Long = System.currentTimeMillis(),
 )
 
 class SpeedTester(
     private val baseUrl: String = DEFAULT_URL,
     private val fallbackUrl: String = FALLBACK_URL,
     proxyPort: Int? = null,
-    private val downloadSeconds: Double = 2.5,
-    private val uploadSeconds: Double = 2.0,
+    private val downloadSeconds: Double = DEFAULT_DOWNLOAD_SECONDS,
+    private val uploadSeconds: Double = DEFAULT_UPLOAD_SECONDS,
 ) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(6, TimeUnit.SECONDS)
@@ -70,27 +75,54 @@ class SpeedTester(
         val ping = measurePing(onProgress)
         val download = measureDownload(ping, onProgress)
         val upload = measureUpload(ping, download, onProgress)
-        onProgress(SpeedProgress(SpeedPhase.Done, 1f, ping, download, upload))
-        return SpeedResult(ping, download, upload)
+        onProgress(SpeedProgress(SpeedPhase.Done, 1f, ping.pingMs, ping.jitterMs, ping.lossPercent, download, upload))
+        return SpeedResult(
+            pingMs = ping.pingMs,
+            jitterMs = ping.jitterMs,
+            lossPercent = ping.lossPercent,
+            downloadMbps = download,
+            uploadMbps = upload,
+        )
     }
 
-    private suspend fun measurePing(onProgress: suspend (SpeedProgress) -> Unit): Int {
+    private data class PingStats(val pingMs: Int, val jitterMs: Int, val lossPercent: Int)
+
+    private suspend fun measurePing(onProgress: suspend (SpeedProgress) -> Unit): PingStats {
         onProgress(SpeedProgress(SpeedPhase.Ping, 0f))
         val samples = mutableListOf<Long>()
-        repeat(4) { index ->
+        var failed = 0
+        repeat(6) { index ->
             coroutineContext.ensureActive()
             val started = System.nanoTime()
-            runCatching {
+            val ok = runCatching {
                 val request = Request.Builder().url("$endpoint/__down?bytes=1").get().build()
                 client.newCall(request).execute().use { it.body?.bytes() }
+                true
+            }.getOrDefault(false)
+            if (ok) {
+                samples += (System.nanoTime() - started) / 1_000_000L
+            } else {
+                failed += 1
             }
-            samples += (System.nanoTime() - started) / 1_000_000L
-            onProgress(SpeedProgress(SpeedPhase.Ping, (index + 1) / 4f, samples.minOrNull()?.toInt()))
+            onProgress(
+                SpeedProgress(
+                    SpeedPhase.Ping,
+                    (index + 1) / 6f,
+                    pingMs = samples.minOrNull()?.toInt(),
+                    lossPercent = (failed * 100 / (index + 1)),
+                )
+            )
         }
-        return samples.sorted().getOrNull(samples.size / 2)?.toInt()?.coerceAtLeast(1) ?: 0
+        val ping = samples.sorted().getOrNull(samples.size / 2)?.toInt()?.coerceAtLeast(1) ?: 0
+        val jitter = if (samples.size >= 2) {
+            val mean = samples.average()
+            (samples.sumOf { kotlin.math.abs(it - mean) } / samples.size).toInt().coerceAtLeast(0)
+        } else 0
+        val loss = (failed * 100 / 6)
+        return PingStats(ping, jitter, loss)
     }
 
-    private suspend fun measureDownload(ping: Int, onProgress: suspend (SpeedProgress) -> Unit): Double {
+    private suspend fun measureDownload(ping: PingStats, onProgress: suspend (SpeedProgress) -> Unit): Double {
         val started = System.nanoTime()
         var total = 0L
         var windowStart = started
@@ -125,7 +157,9 @@ class SpeedTester(
                             SpeedProgress(
                                 phase = SpeedPhase.Download,
                                 fraction = (phaseElapsed / downloadSeconds).toFloat().coerceIn(0f, 1f),
-                                pingMs = ping,
+                                pingMs = ping.pingMs,
+                                jitterMs = ping.jitterMs,
+                                lossPercent = ping.lossPercent,
                                 downloadMbps = best,
                             )
                         )
@@ -143,7 +177,7 @@ class SpeedTester(
         return (if (best > 0) best else overall).coerceAtLeast(0.0)
     }
 
-    private suspend fun measureUpload(ping: Int, download: Double, onProgress: suspend (SpeedProgress) -> Unit): Double {
+    private suspend fun measureUpload(ping: PingStats, download: Double, onProgress: suspend (SpeedProgress) -> Unit): Double {
         val started = System.nanoTime()
         var total = 0L
         var windowStart = started
@@ -176,7 +210,9 @@ class SpeedTester(
                     SpeedProgress(
                         phase = SpeedPhase.Upload,
                         fraction = (phaseElapsed / uploadSeconds).toFloat().coerceIn(0f, 1f),
-                        pingMs = ping,
+                        pingMs = ping.pingMs,
+                        jitterMs = ping.jitterMs,
+                        lossPercent = ping.lossPercent,
                         downloadMbps = download,
                         uploadMbps = best,
                     )
@@ -192,7 +228,9 @@ class SpeedTester(
             SpeedProgress(
                 phase = SpeedPhase.Upload,
                 fraction = 1f,
-                pingMs = ping,
+                pingMs = ping.pingMs,
+                jitterMs = ping.jitterMs,
+                lossPercent = ping.lossPercent,
                 downloadMbps = download,
                 uploadMbps = measured,
             )
@@ -212,8 +250,8 @@ class SpeedTester(
         private const val FALLBACK_URL = "http://speed.cloudflare.com"
         const val STREAM_BYTES = 50_000_000
         const val CHUNK_BYTES = 512 * 1024
-        const val DOWNLOAD_SECONDS = 8.0
-        const val UPLOAD_SECONDS = 6.0
+        const val DEFAULT_DOWNLOAD_SECONDS = 2.5
+        const val DEFAULT_UPLOAD_SECONDS = 2.0
         const val SAMPLE_SECONDS = 0.25
         const val MIN_ELAPSED = 0.05
         const val MAX_UPLOAD_CHUNKS = 64

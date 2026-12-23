@@ -38,25 +38,26 @@ fun rememberGlassState(blur: Boolean = true): GlassState {
     return remember(haze, blurEnabled) { GlassState(haze, blurEnabled) }
 }
 
+@Composable
 fun Modifier.glass(
     glass: GlassState?,
     shape: Shape,
-    fallbackColor: Color = JopesColors.SurfaceRaised.copy(alpha = 0.78f),
     blurRadius: Dp = 20.dp,
 ): Modifier {
+    val palette = JopesColors.palette
     val base = this
     if (glass == null || !glass.blurEnabled) {
         return base
             .clip(shape)
-            .background(fallbackColor)
+            .background(palette.surface1.copy(alpha = 0.96f))
             .glassBorder(shape)
     }
     val style = HazeStyle(
-        backgroundColor = JopesColors.SurfaceRaised.copy(alpha = 0.78f),
-        tint = HazeTint(JopesColors.SurfaceRaised.copy(alpha = 0.78f)),
+        backgroundColor = palette.surface1.copy(alpha = 0.86f),
+        tint = HazeTint(palette.surface1.copy(alpha = 0.86f)),
         blurRadius = blurRadius,
         noiseFactor = 0f,
-        fallbackTint = HazeTint(fallbackColor),
+        fallbackTint = HazeTint(palette.surface1.copy(alpha = 0.96f)),
     )
     return base
         .clip(shape)
@@ -64,39 +65,15 @@ fun Modifier.glass(
         .glassBorder(shape)
 }
 
-fun Modifier.glassBorder(shape: Shape, width: Dp = 1.dp): Modifier = border(
-    width = width,
-    brush = Brush.verticalGradient(
-        0f to Color.White.copy(alpha = 0.14f),
-        1f to Color.White.copy(alpha = 0.04f),
-    ),
-    shape = shape,
-)
-
 @Composable
-fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
-        color = JopesColors.TextSecondary,
-        modifier = modifier.padding(start = 4.dp, bottom = 8.dp),
+fun Modifier.glassBorder(shape: Shape, width: Dp = 1.dp): Modifier {
+    val palette = JopesColors.palette
+    return border(
+        width = width,
+        brush = Brush.verticalGradient(
+            0f to palette.textPrimary.copy(alpha = 0.14f),
+            1f to palette.textPrimary.copy(alpha = 0.04f),
+        ),
+        shape = shape,
     )
-}
-
-@Composable
-fun GlassCard(
-    glass: GlassState?,
-    modifier: Modifier = Modifier,
-    shape: RoundedCornerShape = RoundedCornerShape(20.dp),
-    contentPadding: PaddingValues = PaddingValues(16.dp),
-    content: @Composable () -> Unit,
-) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .glass(glass, shape)
-            .padding(contentPadding),
-    ) {
-        content()
-    }
 }

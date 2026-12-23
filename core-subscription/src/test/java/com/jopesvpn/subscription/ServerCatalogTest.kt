@@ -63,6 +63,15 @@ class ServerCatalogTest {
     }
 
     @Test
+    fun duplicateNamesGetUniqueOccurrence() {
+        val a = ServerProfile("🇸🇪 Швеция · XHTTP", "vless", "203.0.113.10", 443, kotlinx.serialization.json.JsonObject(emptyMap()))
+        val b = ServerProfile("🇸🇪 Швеция · XHTTP 2", "vless", "203.0.113.11", 443, kotlinx.serialization.json.JsonObject(emptyMap()))
+        assertEquals("Швеция", a.uniqueDisplayName(1))
+        assertEquals("Швеция #2", b.uniqueDisplayName(2))
+        assertTrue(a.id != b.id)
+    }
+
+    @Test
     fun filtersByQueryAndCountry() {
         val filter = ServerFilter(servers)
         assertEquals(listOf("🇸🇪 Швеция · VLESS Reality"), filter.byCountry("Швеция").map { it.name })

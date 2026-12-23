@@ -3,6 +3,7 @@ package com.jopesvpn.mobile.di
 import android.content.Context
 import com.jopesvpn.mobile.BuildConfig
 import com.jopesvpn.network.AppSettingsStore
+import com.jopesvpn.network.ConnectionStore
 import com.jopesvpn.network.DeviceIdentity
 import com.jopesvpn.network.JopesApi
 import com.jopesvpn.network.SessionStore
@@ -18,6 +19,7 @@ class AppContainer(context: Context) {
     val sessionStore: SessionStore = SessionStore(appContext)
     val settingsStore: AppSettingsStore = AppSettingsStore(appContext)
     val deviceIdentity: DeviceIdentity = DeviceIdentity(appContext)
+    val connectionStore: ConnectionStore = ConnectionStore(appContext)
 
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)

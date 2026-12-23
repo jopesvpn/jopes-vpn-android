@@ -4,9 +4,9 @@ import com.jopesvpn.vpn.XrayRunner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
-import java.net.ConnectException
 
 data class ServerSpeedOutcome(
     val result: SpeedResult? = null,
@@ -20,15 +20,19 @@ class ServerSpeedTester(
     suspend fun measure(
         outboundJson: String,
         activeProxyPort: Int? = null,
+        adBlock: Boolean = false,
+        lanBypass: Boolean = true,
+        downloadSeconds: Double = SpeedTester.DEFAULT_DOWNLOAD_SECONDS,
+        uploadSeconds: Double = SpeedTester.DEFAULT_UPLOAD_SECONDS,
         onProgress: suspend (SpeedProgress) -> Unit = {},
     ): ServerSpeedOutcome = withContext(Dispatchers.IO) {
         if (activeProxyPort != null) {
-            return@withContext runTester(activeProxyPort, onProgress)
+            return@withContext runTester(activeProxyPort, onProgress, downloadSeconds, uploadSeconds)
         }
         val port = portProvider()
-        val outcome = XrayRunner.withCore(assetPath, outboundJson, port) {
+        val outcome = XrayRunner.withCore(assetPath, outboundJson, port, adBlock = adBlock, lanBypass = lanBypass) {
             try {
-                Result.success(SpeedTester(proxyPort = port).measure(onProgress))
+                Result.success(SpeedTester(proxyPort = port, downloadSeconds = downloadSeconds, uploadSeconds = uploadSeconds).measure(onProgress))
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
@@ -45,11 +49,13 @@ class ServerSpeedTester(
     private suspend fun runTester(
         proxyPort: Int,
         onProgress: suspend (SpeedProgress) -> Unit,
+        downloadSeconds: Double = SpeedTester.DEFAULT_DOWNLOAD_SECONDS,
+        uploadSeconds: Double = SpeedTester.DEFAULT_UPLOAD_SECONDS,
     ): ServerSpeedOutcome {
         var lastError: Throwable? = null
         repeat(2) { attempt ->
             try {
-                return ServerSpeedOutcome(result = SpeedTester(proxyPort = proxyPort).measure(onProgress))
+                return ServerSpeedOutcome(result = SpeedTester(proxyPort = proxyPort, downloadSeconds = downloadSeconds, uploadSeconds = uploadSeconds).measure(onProgress))
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
@@ -60,17 +66,28 @@ class ServerSpeedTester(
         return ServerSpeedOutcome(error = classify(lastError))
     }
 
-    suspend fun measureThroughLocalProxy(
-        proxyPort: Int,
-        onProgress: suspend (SpeedProgress) -> Unit = {},
-    ): ServerSpeedOutcome = withContext(Dispatchers.IO) {
-        runTester(proxyPort, onProgress)
-    }
-
     private fun classify(error: Throwable?): String = when (error) {
         is SocketTimeoutException -> "Таймаут соединения"
         is UnknownHostException -> "Сервер не найден"
         is ConnectException -> "Сервер недоступен"
-        else -> error?.message?.takeIf { it.isNotBlank() }?.take(60) ?: "Сервер не отвечает"
+        else -> maskSensitive(error?.message) ?: "Сервер не отвечает"
+    }
+
+    companion object {
+        private val ipPattern = Regex("\\b(?:\\d{1,3}\\.){3}\\d{1,3}(?::\\d+)?\\b")
+        private val urlPattern = Regex("(?:https?|socks5?)://\\S+", RegexOption.IGNORE_CASE)
+        private val uuidPattern = Regex("\\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\b")
+        private val hostPortPattern = Regex("\\b[a-zA-Z0-9.-]+:\\d{2,5}\\b")
+
+        fun maskSensitive(message: String?): String? {
+            if (message.isNullOrBlank()) return null
+            var result = message
+            result = urlPattern.replace(result, "[адрес]")
+            result = uuidPattern.replace(result, "[id]")
+            result = ipPattern.replace(result, "[ip]")
+            result = hostPortPattern.replace(result, "[адрес]")
+            result = result.replace(Regex("\\s+"), " ").trim()
+            return result.takeIf { it.isNotBlank() }?.take(80)
+        }
     }
 }

@@ -24,8 +24,8 @@ android {
         minSdk = 26
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 10011
-        versionName = "0.1.0-beta.11"
+        versionCode = 20001
+        versionName = "0.2.0-beta.1"
 
         val apiBase = System.getenv("JOPES_API_BASE") ?: "https://arzhelper.tech/"
         buildConfigField("String", "API_BASE_URL", "\"$apiBase\"")
@@ -109,6 +109,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.haze)
     implementation(libs.flagkit)
+    implementation(libs.zxing.core)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

@@ -8,6 +8,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -22,34 +23,42 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import com.jopesvpn.mobile.ui.theme.JopesColors
+import com.jopesvpn.vpn.VpnPhase
 
 @Composable
 fun PowerButton(
-    active: Boolean,
+    phase: VpnPhase,
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
+    val palette = JopesColors.palette
+    val active = phase == VpnPhase.CONNECTED
+    val connecting = phase == VpnPhase.CONNECTING || phase == VpnPhase.RECONNECTING
+    val error = phase == VpnPhase.ERROR
     val infinite = rememberInfiniteTransition(label = "power")
     val pulse by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600),
-            repeatMode = RepeatMode.Reverse,
-        ),
+        animationSpec = infiniteRepeatable(tween(1600), RepeatMode.Reverse),
         label = "pulse",
+    )
+    val rotation by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(1200), RepeatMode.Restart),
+        label = "rotation",
     )
     var pressed by remember { mutableStateOf(false) }
     val currentOnClick by rememberUpdatedState(onClick)
@@ -58,15 +67,9 @@ fun PowerButton(
         animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "press",
     )
-    val activeProgress by animateFloatAsState(
-        targetValue = if (active) 1f else 0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-        label = "ring",
-    )
-
     Box(
         modifier = modifier
-            .size(204.dp)
+            .size(156.dp)
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 detectTapGestures(
@@ -83,17 +86,19 @@ fun PowerButton(
                 val breathing = if (active) 1f + pulse * 0.025f else 1f
                 scaleX = press * breathing
                 scaleY = press * breathing
-                alpha = if (enabled) 1f else 0.45f
-            }
-            .drawBehind {
-                val center = Offset(size.width / 2f, size.height / 2f)
-                val radius = size.minDimension * 0.4f
-                val glow = if (active) 0.42f + pulse * 0.18f else 0.12f
+                alpha = if (enabled) 1f else 0.55f
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.size(156.dp)) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val radius = size.minDimension * 0.40f
+            if (active) {
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            JopesColors.AccentStart.copy(alpha = glow),
-                            JopesColors.AccentEnd.copy(alpha = glow * 0.4f),
+                            Color(0xFF10B981).copy(alpha = 0.40f + pulse * 0.12f),
+                            Color(0xFF059669).copy(alpha = 0.16f),
                             Color.Transparent,
                         ),
                         center = center,
@@ -102,51 +107,48 @@ fun PowerButton(
                     radius = radius * 1.7f,
                     center = center,
                 )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = if (active) listOf(
-                            Color(0xFFFFB347),
-                            JopesColors.AccentStart,
-                            JopesColors.AccentDeepStart,
-                        ) else listOf(
-                            Color(0xFF2A2A30),
-                            Color(0xFF1A1A1E),
-                            Color(0xFF111113),
-                        ),
-                        center = center,
-                        radius = radius * 1.15f,
-                    ),
-                    radius = radius,
+            }
+            val fill = when {
+                active -> Brush.radialGradient(
+                    colors = listOf(Color(0xFF10B981), Color(0xFF059669)),
                     center = center,
+                    radius = radius * 1.1f,
                 )
-                drawCircle(
-                    color = if (active) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
-                    radius = radius,
+                error -> Brush.radialGradient(
+                    colors = listOf(palette.danger.copy(alpha = 0.85f), palette.danger.copy(alpha = 0.55f)),
                     center = center,
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()),
+                    radius = radius * 1.1f,
                 )
-                if (active) {
-                    drawCircle(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.28f * activeProgress),
-                                Color.Transparent,
-                            ),
-                            startY = center.y - radius,
-                            endY = center.y,
-                        ),
-                        radius = radius - 3.dp.toPx(),
-                        center = center,
-                    )
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
+                else -> Brush.radialGradient(
+                    colors = listOf(palette.surfaceElevated, palette.surface2),
+                    center = center,
+                    radius = radius * 1.1f,
+                )
+            }
+            drawCircle(brush = fill, radius = radius, center = center)
+            drawCircle(
+                color = if (active) Color(0x33FFFFFF) else palette.brandBorder,
+                radius = radius,
+                center = center,
+                style = Stroke(width = 2.dp.toPx()),
+            )
+            if (connecting) {
+                drawArc(
+                    brush = Brush.sweepGradient(listOf(Color.Transparent, palette.brand, Color.Transparent)),
+                    startAngle = rotation,
+                    sweepAngle = 120f,
+                    useCenter = false,
+                    topLeft = Offset(center.x - radius, center.y - radius),
+                    size = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f),
+                    style = Stroke(width = 3.dp.toPx()),
+                )
+            }
+        }
         Icon(
             imageVector = Icons.Rounded.PowerSettingsNew,
             contentDescription = if (active) "Отключить VPN" else "Подключить VPN",
-            tint = if (active) Color.White else JopesColors.AccentStart,
-            modifier = Modifier.size(64.dp),
+            tint = if (active || error) Color.White else palette.brand,
+            modifier = Modifier.size(52.dp),
         )
     }
 }

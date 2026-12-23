@@ -6,6 +6,8 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Build
+import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,7 +27,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -61,6 +62,7 @@ import com.jopesvpn.mobile.ui.theme.JopesColors
 import com.jopesvpn.mobile.ui.theme.glass
 import com.jopesvpn.network.SplitTunnelMode
 import com.jopesvpn.vpn.JopesVpnService
+import com.jopesvpn.vpn.VpnState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -72,11 +74,12 @@ data class InstalledApp(
 )
 
 private object AppListCache {
+    private val iconCache = LruCache<String, Bitmap>(120)
     @Volatile
     private var cached: List<InstalledApp>? = null
 
-    suspend fun load(context: Context): List<InstalledApp> {
-        cached?.let { return it }
+    suspend fun load(context: Context, force: Boolean = false): List<InstalledApp> {
+        if (!force) cached?.let { return it }
         val apps = withContext(Dispatchers.IO) { query(context.applicationContext) }
         cached = apps
         return apps
@@ -85,52 +88,53 @@ private object AppListCache {
     private fun query(context: Context): List<InstalledApp> {
         val pm = context.packageManager
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val resolved = runCatching {
-            pm.queryIntentActivities(launcher, PackageManager.MATCH_ALL)
-        }.getOrDefault(emptyList())
+        val resolved = runCatching { pm.queryIntentActivities(launcher, PackageManager.MATCH_ALL) }.getOrDefault(emptyList())
         val byPackage = LinkedHashMap<String, ApplicationInfo>()
         resolved.forEach { info ->
             val appInfo = info.activityInfo?.applicationInfo ?: return@forEach
-            if (appInfo.packageName != context.packageName) {
-                byPackage[appInfo.packageName] = appInfo
-            }
+            if (appInfo.packageName != context.packageName) byPackage[appInfo.packageName] = appInfo
         }
         if (byPackage.isEmpty()) {
             runCatching { pm.getInstalledApplications(PackageManager.GET_META_DATA) }
                 .getOrDefault(emptyList())
                 .forEach { appInfo ->
-                    if (appInfo.packageName != context.packageName) {
-                        byPackage[appInfo.packageName] = appInfo
-                    }
+                    if (appInfo.packageName != context.packageName) byPackage[appInfo.packageName] = appInfo
                 }
         }
-        return byPackage.values
-            .map { appInfo ->
-                InstalledApp(
-                    packageName = appInfo.packageName,
-                    label = runCatching { pm.getApplicationLabel(appInfo).toString() }
-                        .getOrDefault(appInfo.packageName),
-                    isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
-                    icon = runCatching { pm.getApplicationIcon(appInfo).toImageBitmap() }.getOrNull(),
-                )
-            }
-            .sortedBy { it.label.lowercase() }
+        return byPackage.values.map { appInfo ->
+            InstalledApp(
+                packageName = appInfo.packageName,
+                label = runCatching { pm.getApplicationLabel(appInfo).toString() }.getOrDefault(appInfo.packageName),
+                isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
+                icon = iconCache.get(appInfo.packageName)?.asImageBitmap() ?: runCatching {
+                    pm.getApplicationIcon(appInfo).toBitmap(appInfo.packageName)
+                }.getOrNull(),
+            )
+        }.sortedBy { it.label.lowercase() }
     }
 
-    private fun android.graphics.drawable.Drawable.toImageBitmap(): ImageBitmap {
-        val size = 96
+    private fun android.graphics.drawable.Drawable.toBitmap(key: String): ImageBitmap? {
+        val size = 72
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         setBounds(0, 0, size, size)
         draw(canvas)
+        iconCache.put(key, bitmap)
         return bitmap.asImageBitmap()
     }
 }
 
+private val presets: Map<String, Set<String>> = mapOf(
+    "Банки" to setOf("ru.sberbankmobile", "ru.tinkoff.invest", "com.idamob.tinkoff.android", "ru.vtb24.mobilebanking.android", "com.alfabank.mobile.android", "ru.raiffeisennews", "com.psbank", "ru.otkritie", "ru.gazprombank.android.mobilebank"),
+    "Мессенджеры" to setOf("org.telegram.messenger", "org.telegram.messenger.web", "com.whatsapp", "com.whatsapp.w4b", "com.viber.voip", "ru.ok.android", "com.vkontakte.android", "com.discord", "com.instagram.android"),
+    "Госсервисы" to setOf("ru.gosuslugi", "ru.gosuslugi2", "ru.nalog.lk", "ru.mvd", "ru.mos", "ru.gov.mos", "com.mosgor.transport"),
+    "Браузеры" to setOf("com.android.chrome", "org.mozilla.firefox", "com.yandex.browser", "ru.yandex.searchplugin", "com.opera.browser", "com.brave.browser"),
+)
+
 @Composable
 fun SplitTunnelScreen(
     state: com.jopesvpn.mobile.ui.AppUiState,
-    vpnState: JopesVpnService.VpnState,
+    vpnState: VpnState,
     glass: GlassState,
     onBack: () -> Unit,
     onSetMode: (SplitTunnelMode) -> Unit,
@@ -138,48 +142,57 @@ fun SplitTunnelScreen(
     onReconnect: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = JopesColors.palette
     val context = LocalContext.current
     val prefs = state.preferences
     var apps by remember { mutableStateOf<List<InstalledApp>?>(null) }
     var query by remember { mutableStateOf("") }
     var showSystem by remember { mutableStateOf(false) }
     var selectedOnly by remember { mutableStateOf(false) }
+    var applied by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        apps = AppListCache.load(context)
+        apps = AppListCache.load(context, force = true)
     }
 
     val allApps = apps.orEmpty()
     val selected = prefs.splitPackages
-    val filtered = remember(allApps, query, showSystem, selectedOnly, selected) {
+    val visibleSelected = remember(allApps, query, showSystem, selected) {
         val needle = query.trim().lowercase()
         allApps.filter { app ->
             val matchesQuery = needle.isEmpty() ||
                 app.label.lowercase().contains(needle) ||
                 app.packageName.lowercase().contains(needle)
             val matchesSystem = showSystem || !app.isSystem
-            val matchesSelected = !selectedOnly || app.packageName in selected
-            matchesQuery && matchesSystem && matchesSelected
-        }.sortedWith(
-            compareBy<InstalledApp>(
-                { it.packageName !in selected },
-                { it.label.lowercase() },
-            )
-        )
+            app.packageName in selected && matchesQuery && matchesSystem
+        }.sortedBy { it.label.lowercase() }
     }
-
+    val others = remember(allApps, query, showSystem, selected) {
+        val needle = query.trim().lowercase()
+        allApps.filter { app ->
+            val matchesQuery = needle.isEmpty() ||
+                app.label.lowercase().contains(needle) ||
+                app.packageName.lowercase().contains(needle)
+            val matchesSystem = showSystem || !app.isSystem
+            app.packageName !in selected && matchesQuery && matchesSystem
+        }.sortedBy { it.label.lowercase() }
+    }
     val routingChanged = vpnState.active && (
         vpnState.splitMode != prefs.splitMode.name ||
             vpnState.splitPackages != prefs.splitPackages
         )
+    val presetMatches = remember(allApps, prefs.splitMode) {
+        presets.mapValues { (_, pkgs) -> allApps.map { it.packageName }.filter { it in pkgs } }
+            .filterValues { it.isNotEmpty() }
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(JopesColors.Background)
+            .background(palette.background)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -187,34 +200,34 @@ fun SplitTunnelScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
-                    .glass(glass, CircleShape, blurRadius = 16.dp)
+                    .size(44.dp)
+                    .glass(glass, RoundedCornerShape(12.dp), blurRadius = 16.dp)
                     .clickable(onClick = onBack),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Назад",
-                    tint = JopesColors.TextPrimary,
-                )
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Назад", tint = palette.textPrimary)
             }
-            Spacer(Modifier.size(12.dp))
+            Spacer(Modifier.size(10.dp))
             Text(
-                text = "Раздельное туннелирование",
+                text = "Раздельный туннель",
                 style = MaterialTheme.typography.headlineMedium,
-                color = JopesColors.TextPrimary,
+                color = palette.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.height(18.dp))
-
-        ModeSelector(mode = prefs.splitMode, onSelect = onSetMode)
         Spacer(Modifier.height(14.dp))
 
+        ModeSelector(mode = prefs.splitMode, onSelect = onSetMode)
+        Spacer(Modifier.height(10.dp))
+
+        if (prefs.splitMode == SplitTunnelMode.ONLY_SELECTED && selected.isEmpty()) {
+            WarningBanner("Выберите хотя бы одно приложение для туннеля")
+            Spacer(Modifier.height(10.dp))
+        }
         if (routingChanged) {
             ReconnectHint(onReconnect = onReconnect)
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
         }
 
         if (prefs.splitMode != SplitTunnelMode.ALL) {
@@ -227,39 +240,67 @@ fun SplitTunnelScreen(
                 onSelectedOnlyChange = { selectedOnly = it },
                 selectedCount = selected.size,
                 onClear = { onSetPackages(emptySet()) },
-                onSelectVisible = {
-                    onSetPackages(selected + filtered.map { it.packageName })
-                },
+                onSelectVisible = { onSetPackages(selected + others.map { it.packageName }) },
             )
+            if (presetMatches.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    presetMatches.forEach { (name, packages) ->
+                        PresetChip(name) {
+                            onSetPackages(selected + packages)
+                        }
+                    }
+                }
+            }
             Spacer(Modifier.height(10.dp))
 
             when {
                 apps == null -> AppListSkeleton()
-                filtered.isEmpty() -> EmptyApps(
-                    text = if (selectedOnly && selected.isEmpty()) "Приложения не выбраны"
-                    else "Ничего не найдено"
+                visibleSelected.isEmpty() && others.isEmpty() -> EmptyApps(
+                    text = if (selectedOnly && selected.isEmpty()) "Приложения не выбраны" else "Ничего не найдено"
                 )
                 else -> LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                    contentPadding = PaddingValues(bottom = if (routingChanged) 76.dp else 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(
-                        items = filtered,
-                        key = { it.packageName },
-                        contentType = { "app" },
-                    ) { app ->
+                    if (!selectedOnly && visibleSelected.isNotEmpty()) {
+                        item(key = "selectedHeader") {
+                            Text(
+                                text = "Выбранные (${visibleSelected.size})",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.textSecondary,
+                                modifier = Modifier.padding(top = 4.dp, start = 4.dp),
+                            )
+                        }
+                        items(visibleSelected, key = { "sel:${it.packageName}" }) { app ->
+                            AppRow(
+                                app = app,
+                                selected = true,
+                                showPackage = query.contains('.'),
+                                onToggle = { onSetPackages(selected - app.packageName) },
+                            )
+                        }
+                        if (others.isNotEmpty()) {
+                            item(key = "allHeader") {
+                                Text(
+                                    text = "Все приложения",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.textSecondary,
+                                    modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                    items(others, key = { it.packageName }) { app ->
                         AppRow(
                             app = app,
-                            selected = app.packageName in selected,
-                            onToggle = {
-                                val next = if (app.packageName in selected) {
-                                    selected - app.packageName
-                                } else {
-                                    selected + app.packageName
-                                }
-                                onSetPackages(next)
-                            },
+                            selected = false,
+                            showPackage = query.contains('.') || showSystem,
+                            onToggle = { onSetPackages(selected + app.packageName) },
                         )
                     }
                 }
@@ -269,99 +310,113 @@ fun SplitTunnelScreen(
             Text(
                 text = "Весь трафик идёт через VPN, кроме самого приложения Jopes VPN.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = JopesColors.TextSecondary,
-                modifier = Modifier.padding(horizontal = 4.dp),
+                color = palette.textSecondary,
             )
         }
     }
 }
 
 @Composable
-private fun ModeSelector(mode: SplitTunnelMode, onSelect: (SplitTunnelMode) -> Unit) {
-    val items = listOf(
-        Triple(SplitTunnelMode.ALL, "Все приложения", "VPN для всего трафика"),
-        Triple(SplitTunnelMode.ONLY_SELECTED, "Только выбранные", "VPN только для выбранных приложений"),
-        Triple(SplitTunnelMode.EXCLUDE_SELECTED, "Исключить выбранные", "Выбранные приложения идут напрямую"),
-    )
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items.forEach { (item, title, subtitle) ->
-            val active = mode == item
-            val shape = RoundedCornerShape(16.dp)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(if (active) JopesColors.SurfaceRaised else JopesColors.Surface)
-                    .then(
-                        if (active) Modifier.border(1.dp, JopesColors.AccentStart.copy(alpha = 0.5f), shape)
-                        else Modifier.border(1.dp, JopesColors.Outline, shape)
-                    )
-                    .clickable { onSelect(item) }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = JopesColors.TextPrimary,
-                    )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = JopesColors.TextSecondary,
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(if (active) JopesColors.AccentStart else Color.Transparent)
-                        .then(
-                            if (!active) Modifier.border(1.5.dp, JopesColors.Outline, CircleShape)
-                            else Modifier
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (active) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
-                }
-            }
-        }
+private fun PresetChip(label: String, onClick: () -> Unit) {
+    val palette = JopesColors.palette
+    Box(
+        modifier = Modifier
+            .height(32.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(palette.surface1)
+            .border(1.dp, palette.border, RoundedCornerShape(999.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = palette.textPrimary, maxLines = 1)
     }
 }
 
 @Composable
+private fun ModeSelector(mode: SplitTunnelMode, onSelect: (SplitTunnelMode) -> Unit) {
+    val palette = JopesColors.palette
+    val items = listOf(
+        Triple(SplitTunnelMode.ALL, "Все", "Весь трафик"),
+        Triple(SplitTunnelMode.ONLY_SELECTED, "Только эти", "VPN для выбранных"),
+        Triple(SplitTunnelMode.EXCLUDE_SELECTED, "Кроме этих", "Выбранные напрямую"),
+    )
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(palette.surface1)
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            items.forEach { (item, title, _) ->
+                val active = mode == item
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (active) palette.brandTint else Color.Transparent)
+                        .border(1.dp, if (active) palette.brandBorder else Color.Transparent, RoundedCornerShape(9.dp))
+                        .clickable { onSelect(item) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (active) palette.brand else palette.textSecondary,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        val hint = items.first { it.first == mode }.third
+        Text(hint, style = MaterialTheme.typography.bodySmall, color = palette.textTertiary, modifier = Modifier.padding(horizontal = 4.dp))
+    }
+}
+
+@Composable
+private fun WarningBanner(text: String) {
+    val palette = JopesColors.palette
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = palette.warning,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.warningTint)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    )
+}
+
+@Composable
 private fun ReconnectHint(onReconnect: () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
+    val palette = JopesColors.palette
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(JopesColors.Warning.copy(alpha = 0.12f))
-            .border(1.dp, JopesColors.Warning.copy(alpha = 0.35f), shape)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.warningTint)
+            .border(1.dp, palette.warning.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "Настройки изменены. Переподключите VPN.",
+            text = "Изменения не применены",
             style = MaterialTheme.typography.bodySmall,
-            color = JopesColors.TextPrimary,
+            color = palette.textPrimary,
             modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.size(10.dp))
+        Spacer(Modifier.size(8.dp))
         Text(
-            text = "Переподключить",
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = JopesColors.Warning,
+            text = "Применить",
+            style = MaterialTheme.typography.labelMedium,
+            color = palette.warning,
             modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .clickable(onClick = onReconnect)
                 .padding(horizontal = 8.dp, vertical = 6.dp),
         )
@@ -380,38 +435,30 @@ private fun AppPickerHeader(
     onClear: () -> Unit,
     onSelectVisible: () -> Unit,
 ) {
+    val palette = JopesColors.palette
     Column {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(46.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF141416))
-                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                .height(44.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(palette.surface1)
+                .border(1.dp, palette.border, RoundedCornerShape(12.dp))
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Search,
-                contentDescription = null,
-                tint = JopesColors.TextSecondary,
-                modifier = Modifier.size(18.dp),
-            )
+            Icon(Icons.Rounded.Search, null, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
             Spacer(Modifier.size(8.dp))
             Box(Modifier.weight(1f)) {
                 if (query.isEmpty()) {
-                    Text(
-                        text = "Поиск приложения или пакета",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = JopesColors.TextSecondary,
-                    )
+                    Text("Поиск приложения или пакета", style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
                 }
                 BasicTextField(
                     value = query,
                     onValueChange = onQueryChange,
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = JopesColors.TextPrimary),
-                    cursorBrush = SolidColor(JopesColors.AccentStart),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = palette.textPrimary),
+                    cursorBrush = SolidColor(palette.brand),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -420,23 +467,23 @@ private fun AppPickerHeader(
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = "Очистить",
-                    tint = JopesColors.TextSecondary,
+                    tint = palette.textSecondary,
                     modifier = Modifier.size(18.dp).clickable { onQueryChange("") },
                 )
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilterPill("Все", !selectedOnly, { onSelectedOnlyChange(false) })
-            FilterPill("Выбранные $selectedCount", selectedOnly, { onSelectedOnlyChange(true) })
+            FilterPill("Все", !selectedOnly) { onSelectedOnlyChange(false) }
+            FilterPill("Выбранные $selectedCount", selectedOnly) { onSelectedOnlyChange(true) }
             Spacer(Modifier.weight(1f))
-            SmallAction("Системные", showSystem, { onShowSystemChange(!showSystem) })
+            FilterPill("Системные", showSystem) { onShowSystemChange(!showSystem) }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -444,14 +491,14 @@ private fun AppPickerHeader(
             Text(
                 text = "Выбрать все",
                 style = MaterialTheme.typography.labelMedium,
-                color = JopesColors.AccentStart,
+                color = palette.brand,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onSelectVisible).padding(vertical = 4.dp),
             )
             if (selectedCount > 0) {
                 Text(
                     text = "Очистить",
                     style = MaterialTheme.typography.labelMedium,
-                    color = JopesColors.TextSecondary,
+                    color = palette.danger,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClear).padding(vertical = 4.dp),
                 )
             }
@@ -461,112 +508,89 @@ private fun AppPickerHeader(
 
 @Composable
 private fun FilterPill(label: String, active: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
-    Box(
+    val palette = JopesColors.palette
+    val shape = RoundedCornerShape(999.dp)
+    Row(
         modifier = Modifier
             .height(34.dp)
             .clip(shape)
-            .background(if (active) JopesColors.AccentDeepGradient else SolidColor(JopesColors.SurfaceRaised))
+            .background(if (active) palette.brandTint else palette.surface1)
+            .border(1.dp, if (active) palette.brandBorder else palette.border, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (active) {
+            Icon(Icons.Rounded.Check, null, tint = palette.brand, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.size(4.dp))
+        }
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = if (active) Color.White else JopesColors.TextPrimary,
+            color = if (active) palette.brand else palette.textPrimary,
             maxLines = 1,
         )
     }
 }
 
 @Composable
-private fun SmallAction(label: String, active: Boolean, onClick: () -> Unit) {
-    Text(
-        text = label,
-        style = MaterialTheme.typography.labelMedium,
-        color = if (active) JopesColors.AccentStart else JopesColors.TextSecondary,
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 6.dp),
-    )
-}
-
-@Composable
-private fun AppRow(app: InstalledApp, selected: Boolean, onToggle: () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
+private fun AppRow(app: InstalledApp, selected: Boolean, showPackage: Boolean, onToggle: () -> Unit) {
+    val palette = JopesColors.palette
+    val shape = RoundedCornerShape(12.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (selected) Color(0xFF1F1712) else JopesColors.Surface)
-            .then(
-                if (selected) Modifier.border(1.dp, JopesColors.AccentStart.copy(alpha = 0.4f), shape)
-                else Modifier.border(1.dp, JopesColors.Outline, shape)
-            )
+            .background(if (selected) palette.brandTint else palette.surface1)
+            .border(if (selected) 1.5.dp else 1.dp, if (selected) palette.brand else palette.border, shape)
             .clickable(onClick = onToggle)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(JopesColors.SurfaceRaised),
+                .size(36.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(palette.surface2),
             contentAlignment = Alignment.Center,
         ) {
             val icon = app.icon
             if (icon != null) {
-                Image(
-                    bitmap = icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(32.dp),
-                )
+                Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(30.dp))
             } else {
-                Text(
-                    text = app.label.take(1).uppercase(),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = JopesColors.TextPrimary,
-                )
+                Text(app.label.take(1).uppercase(), style = MaterialTheme.typography.labelLarge, color = palette.textPrimary)
             }
         }
-        Spacer(Modifier.size(12.dp))
+        Spacer(Modifier.size(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 text = app.label,
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = JopesColors.TextPrimary,
+                color = palette.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = app.packageName,
-                style = MaterialTheme.typography.labelSmall,
-                color = JopesColors.TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (showPackage) {
+                Text(
+                    text = app.packageName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Spacer(Modifier.size(8.dp))
         Box(
             modifier = Modifier
                 .size(24.dp)
-                .clip(CircleShape)
-                .background(if (selected) JopesColors.AccentStart else Color.Transparent)
-                .then(
-                    if (!selected) Modifier.border(1.5.dp, JopesColors.Outline, CircleShape)
-                    else Modifier
-                ),
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (selected) palette.brand else Color.Transparent)
+                .border(1.5.dp, if (selected) palette.brand else palette.textSecondary, RoundedCornerShape(6.dp)),
             contentAlignment = Alignment.Center,
         ) {
             if (selected) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(14.dp),
-                )
+                Icon(Icons.Rounded.Check, null, tint = palette.brandInk, modifier = Modifier.size(16.dp))
             }
         }
     }
@@ -579,17 +603,15 @@ private fun AppListSkeleton() {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(JopesColors.Surface)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(JopesColors.palette.surface1)
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SkeletonBox(Modifier.size(38.dp))
-                Spacer(Modifier.size(12.dp))
+                SkeletonBox(Modifier.size(36.dp))
+                Spacer(Modifier.size(10.dp))
                 Column(Modifier.weight(1f)) {
                     SkeletonBox(Modifier.fillMaxWidth(0.55f).height(13.dp))
-                    Spacer(Modifier.height(6.dp))
-                    SkeletonBox(Modifier.fillMaxWidth(0.35f).height(10.dp))
                 }
             }
         }
@@ -602,10 +624,6 @@ private fun EmptyApps(text: String) {
         modifier = Modifier.fillMaxWidth().padding(top = 40.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = JopesColors.TextSecondary,
-        )
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = JopesColors.palette.textSecondary)
     }
 }

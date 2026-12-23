@@ -14,6 +14,13 @@ class ApiException(
     message: String,
 ) : IOException(message)
 
+data class SubscriptionResponse(
+    val body: String,
+    val userInfo: String? = null,
+    val updateInterval: Int? = null,
+    val title: String? = null,
+)
+
 class JopesApi(
     baseUrl: String,
     private val client: OkHttpClient,
@@ -67,7 +74,12 @@ class JopesApi(
     suspend fun fetchText(
         url: String,
         deviceHeaders: Map<String, String> = emptyMap(),
-    ): String = withContext(Dispatchers.IO) {
+    ): String = fetchSubscription(url, deviceHeaders).body
+
+    suspend fun fetchSubscription(
+        url: String,
+        deviceHeaders: Map<String, String> = emptyMap(),
+    ): SubscriptionResponse = withContext(Dispatchers.IO) {
         val builder = Request.Builder().url(url)
         deviceHeaders.forEach { (name, value) -> builder.header(name, value) }
         val request = builder.get().build()
@@ -75,7 +87,12 @@ class JopesApi(
             if (!response.isSuccessful) {
                 throw ApiException(response.code, "Не удалось загрузить подписку (${response.code}).")
             }
-            response.body?.string().orEmpty()
+            SubscriptionResponse(
+                body = response.body?.string().orEmpty(),
+                userInfo = response.header("subscription-userinfo"),
+                updateInterval = response.header("profile-update-interval")?.toIntOrNull(),
+                title = response.header("profile-title"),
+            )
         }
     }
 

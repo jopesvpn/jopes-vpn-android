@@ -18,22 +18,35 @@ import java.util.Base64
 
 class SubscriptionException(message: String) : Exception(message)
 
+data class SubscriptionParseResult(
+    val profiles: List<ServerProfile>,
+    val skipped: Int,
+)
+
 class SubscriptionParser {
-    fun parse(payload: String): List<ServerProfile> {
+    fun parse(payload: String): List<ServerProfile> = parseDetailed(payload).profiles
+
+    fun parseDetailed(payload: String): SubscriptionParseResult {
         val trimmed = payload.trim()
         if (trimmed.isEmpty()) throw SubscriptionException("Пустая подписка.")
-        val profiles = if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
-            parseXrayJson(trimmed)
-        } else {
-            val decoded = decodeBase64(trimmed) ?: trimmed
-            decoded.lineSequence()
-                .map(String::trim)
-                .filter { it.isNotEmpty() && !it.startsWith("#") }
-                .map(::parseUri)
-                .toList()
+        if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+            val profiles = parseXrayJson(trimmed)
+            if (profiles.isEmpty()) throw SubscriptionException("В подписке нет серверов.")
+            return SubscriptionParseResult(profiles, 0)
         }
+        val decoded = decodeBase64(trimmed) ?: trimmed
+        val profiles = mutableListOf<ServerProfile>()
+        var skipped = 0
+        decoded.lineSequence()
+            .map(String::trim)
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+            .forEach { line ->
+                runCatching { parseUri(line) }
+                    .onSuccess { profiles += it }
+                    .onFailure { skipped += 1 }
+            }
         if (profiles.isEmpty()) throw SubscriptionException("В подписке нет серверов.")
-        return profiles
+        return SubscriptionParseResult(profiles, skipped)
     }
 
     private fun decodeBase64(value: String): String? {

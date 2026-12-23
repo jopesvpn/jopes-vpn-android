@@ -63,12 +63,22 @@ class SubscriptionParserTest {
     }
 
     @Test
-    fun rejectsUnsupportedProtocol() {
+    fun rejectsAllUnsupportedProtocols() {
         try {
-            parser.parse("wireguard://x@host:1")
+            parser.parse("wireguard://x@example.test:1")
             throw AssertionError("expected failure")
         } catch (expected: SubscriptionException) {
-            assertTrue(expected.message!!.contains("wireguard"))
+            assertTrue(expected.message!!.contains("нет серверов"))
         }
+    }
+
+    @Test
+    fun skipsBrokenLineAndKeepsValidServers() {
+        val payload = Base64.getEncoder().encodeToString(
+            listOf("wireguard://x@example.test:1", vlessReality, "broken-line", shadowsocks).joinToString("\n").toByteArray()
+        )
+        val result = parser.parseDetailed(payload)
+        assertEquals(2, result.profiles.size)
+        assertEquals(2, result.skipped)
     }
 }

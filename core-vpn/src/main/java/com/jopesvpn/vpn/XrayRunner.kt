@@ -1,10 +1,12 @@
 package com.jopesvpn.vpn
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import java.net.InetSocketAddress
 import java.net.Socket
 
@@ -17,12 +19,14 @@ object XrayRunner {
         assetPath: String,
         outboundJson: String,
         socksPort: Int,
+        adBlock: Boolean = false,
+        lanBypass: Boolean = true,
         block: suspend () -> T,
     ): T? = mutex.withLock {
         val outbound = runCatching {
-            Json.parseToJsonElement(outboundJson) as kotlinx.serialization.json.JsonObject
+            Json.parseToJsonElement(outboundJson) as JsonObject
         }.getOrNull() ?: return@withLock null
-        val config = XrayConfig.build(outbound, socksPort)
+        val config = XrayConfig.build(outbound, socksPort, adBlock = adBlock, lanBypass = lanBypass)
         core.initEnv(assetPath)
         val ok = runCatching {
             core.start(config)
@@ -37,7 +41,32 @@ object XrayRunner {
             if (started) {
                 started = false
                 runCatching { core.stop() }
-                withContext(Dispatchers.IO) { kotlinx.coroutines.delay(120L) }
+                withContext(Dispatchers.IO) { delay(120L) }
+            }
+        }
+    }
+
+    suspend fun <T> withCoreConfig(
+        assetPath: String,
+        configJson: String,
+        socksPort: Int,
+        block: suspend () -> T,
+    ): T? = mutex.withLock {
+        core.initEnv(assetPath)
+        val ok = runCatching {
+            core.start(configJson)
+            started = true
+            true
+        }.getOrDefault(false)
+        if (!ok) return@withLock null
+        try {
+            if (!awaitSocks(socksPort)) return@withLock null
+            block()
+        } finally {
+            if (started) {
+                started = false
+                runCatching { core.stop() }
+                withContext(Dispatchers.IO) { delay(120L) }
             }
         }
     }
@@ -52,7 +81,7 @@ object XrayRunner {
                 true
             }.getOrDefault(false)
             if (connected) return@withContext true
-            kotlinx.coroutines.delay(80L)
+            delay(80L)
         }
         false
     }

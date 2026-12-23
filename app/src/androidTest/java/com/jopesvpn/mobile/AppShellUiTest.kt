@@ -23,6 +23,7 @@ import com.jopesvpn.network.SpeedResult
 import com.jopesvpn.subscription.ServerProfile
 import com.jopesvpn.subscription.SubscriptionParser
 import com.jopesvpn.vpn.JopesVpnService
+import com.jopesvpn.vpn.VpnState
 import kotlinx.serialization.json.JsonObject
 import org.junit.Rule
 import org.junit.Test
@@ -62,10 +63,10 @@ class AppShellUiTest {
                 ),
             )
         ),
-        speed = SpeedUiState(result = SpeedResult(42, 42.5, 18.2)),
+        speed = SpeedUiState(result = SpeedResult(pingMs = 42, downloadMbps = 42.5, uploadMbps = 18.2)),
     )
 
-    private fun setShell(initial: AppUiState, vpn: JopesVpnService.VpnState = JopesVpnService.VpnState()) {
+    private fun setShell(initial: AppUiState, vpn: VpnState = VpnState()) {
         compose.setContent {
             var current by remember { mutableStateOf(initial) }
             JopesTheme {
@@ -75,16 +76,33 @@ class AppShellUiTest {
                         vpnState = vpn,
                         onConnect = {},
                         onDisconnect = {},
-                        onRequestOverlay = {},
                         onRefresh = {},
                         onSelectServer = {},
                         onSetSplitMode = {},
                         onSetSplitPackages = {},
                         onReconnect = {},
-                        onSetCustomDns = {},
+                        onSetCustomDns = { _, _ -> },
                         onSetAutoRefresh = {},
-                        onMeasureSpeed = {},
+                        onSetRefreshInterval = {},
+                        onSetTheme = {},
+                        onSetLanguage = {},
+                        onSetAdBlock = {},
+                        onSetLanBypass = {},
+                        onSetIpv6Protection = {},
+                        onSetAutoConnectOnBoot = {},
+                        onSetNotificationSpeed = {},
+                        onSetAppIcon = {},
+                        onToggleFavorite = {},
+                        onToggleShowIp = {},
+                        onOpenSupport = {},
+                        onRequestMeasure = {},
+                        onConfirmMeasure = {},
+                        onDismissMeasure = {},
+                        onRequestMeasureAll = {},
+                        onConfirmMeasureAll = {},
+                        onCancelMeasure = {},
                         onMeasurePings = {},
+                        onPickFastest = {},
                         onPingMonitoring = {},
                         onCheckUpdate = {},
                         onDownloadUpdate = {},
@@ -102,31 +120,30 @@ class AppShellUiTest {
     fun homeShowsTimerAndSubscriptionPill() {
         setShell(state())
         compose.onNodeWithText("00:00:00").assertIsDisplayed()
-        compose.onNodeWithText("Отключено").assertIsDisplayed()
-        compose.onNodeWithText("PREMIUM").assertIsDisplayed()
+        compose.onNodeWithText("Не защищено").assertIsDisplayed()
+        compose.onNodeWithText("PRO").assertIsDisplayed()
     }
 
     @Test
     fun subscriptionPillOpensSubscriptionScreen() {
         setShell(state())
-        compose.onNodeWithText("PREMIUM").performClick()
+        compose.onNodeWithText("PRO").performClick()
         compose.onNodeWithText("Активна").assertIsDisplayed()
-        compose.onNodeWithText("Копировать ссылку").assertIsDisplayed()
-        compose.onNodeWithText("МЫ В СОЦСЕТЯХ").assertIsDisplayed()
+        compose.onNodeWithText("Ключ подписки").assertIsDisplayed()
     }
 
     @Test
     fun allFourTabsAreReachable() {
         setShell(state())
         compose.onNodeWithContentDescription("Серверы").performClick()
-        compose.onNodeWithText("Выбор сервера").assertIsDisplayed()
+        compose.onNodeWithText("Серверы").assertIsDisplayed()
         compose.onNodeWithContentDescription("Скорость").performClick()
-        compose.onNodeWithText("Скачивание", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Готов к замеру").assertIsDisplayed()
         compose.onNodeWithContentDescription("Настройки").performClick()
         compose.onNodeWithText("Подключение").assertIsDisplayed()
         compose.onNodeWithText("Приложение").assertIsDisplayed()
         compose.onNodeWithContentDescription("Главная").performClick()
-        compose.onNodeWithText("Локации").assertIsDisplayed()
+        compose.onNodeWithText("Текущий сервер").assertIsDisplayed()
     }
 
     @Test
@@ -142,16 +159,15 @@ class AppShellUiTest {
     @Test
     fun speedScreenShowsResult() {
         setShell(state())
-        compose.onNodeWithContentDescription("Скорость").performClick()
-        compose.onNodeWithText("42.5").assertIsDisplayed()
-        compose.onNodeWithText("18.2").assertIsDisplayed()
-        compose.onNodeWithText("Повторить замер").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Серверы").performClick()
+        compose.onNodeWithContentDescription("Тест скорости").performClick()
+        compose.onNodeWithText("Начать замер").assertIsDisplayed()
     }
 
     @Test
     fun expiredSubscriptionIsCommunicated() {
         setShell(state().copy(subscription = state().subscription?.copy(status = "EXPIRED")))
-        compose.onNodeWithText("PREMIUM").performClick()
+        compose.onNodeWithContentDescription("Тариф").performClick()
         compose.onNodeWithText("Истекла").assertIsDisplayed()
     }
 }

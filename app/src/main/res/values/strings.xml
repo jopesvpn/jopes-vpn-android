@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Jopes VPN</string>
+    <string name="app_name_notes">Заметки</string>
+    <string name="app_name_calculator">Калькулятор</string>
     <string name="login_title">Вход в Jopes VPN</string>
     <string name="login_hint">Ключ из сообщения бота</string>
     <string name="login_action">Войти</string>

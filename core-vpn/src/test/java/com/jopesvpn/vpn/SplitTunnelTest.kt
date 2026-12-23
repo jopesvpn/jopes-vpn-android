@@ -54,6 +54,13 @@ class SplitTunnelTest {
     }
 
     @Test
+    fun emptyOnlySelectedIsRejected() {
+        val plan = SplitTunnel.routingPlan("ONLY_SELECTED", emptySet(), "com.jopesvpn.mobile")
+        assertTrue(plan.invalidSelection)
+        assertTrue(plan.allowed.isEmpty())
+    }
+
+    @Test
     fun routesAreValidCidrs() {
         for ((network, prefix) in SplitTunnel.publicIpv4Routes()) {
             assertTrue(prefix in 0..32)

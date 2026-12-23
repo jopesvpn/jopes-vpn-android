@@ -1,10 +1,6 @@
 package com.jopesvpn.mobile.ui.screens
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -25,63 +21,72 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.CallSplit
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.jopesvpn.mobile.ui.AppUiState
 import com.jopesvpn.mobile.ui.components.JopesLogo
-import com.jopesvpn.mobile.ui.components.LocationCarousel
 import com.jopesvpn.mobile.ui.components.PingSparkline
-import com.jopesvpn.mobile.ui.components.PulseDot
 import com.jopesvpn.mobile.ui.components.PowerButton
-import com.jopesvpn.mobile.ui.components.pingIsGood
+import com.jopesvpn.mobile.ui.components.PulseDot
+import com.jopesvpn.mobile.ui.components.ServerFlag
 import com.jopesvpn.mobile.ui.components.pingStatusColor
+import com.jopesvpn.mobile.ui.formatBytes
 import com.jopesvpn.mobile.ui.formatDuration
 import com.jopesvpn.mobile.ui.formatMbps
-import com.jopesvpn.mobile.ui.formatPlanTitle
-import com.jopesvpn.mobile.ui.theme.GlassState
+import com.jopesvpn.mobile.ui.maskIp
+import com.jopesvpn.mobile.ui.sanitizeError
 import com.jopesvpn.mobile.ui.theme.JopesColors
 import com.jopesvpn.mobile.ui.theme.TabularNumbers
 import com.jopesvpn.mobile.ui.theme.glass
-import com.jopesvpn.vpn.JopesVpnService
+import com.jopesvpn.mobile.ui.theme.rememberGlassState
 import com.jopesvpn.subscription.ServerProfile
 import com.jopesvpn.subscription.country
 import com.jopesvpn.subscription.protocolLabel
+import com.jopesvpn.subscription.roleBadge
+import com.jopesvpn.subscription.uniqueDisplayName
+import com.jopesvpn.vpn.JopesVpnService
+import com.jopesvpn.vpn.VpnState
+import com.jopesvpn.vpn.VpnPhase
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-
-private enum class ConnectionPhase { Disconnected, Connecting, Connected, Error }
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
 
 @Composable
 fun HomeScreen(
     state: AppUiState,
-    vpnState: JopesVpnService.VpnState,
-    glass: GlassState,
+    vpnState: VpnState,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
-    onRequestOverlay: () -> Unit,
     onSelectServer: (Int) -> Unit,
     onOpenSubscription: () -> Unit,
     onOpenServers: () -> Unit,
@@ -90,551 +95,653 @@ fun HomeScreen(
     onReconnect: () -> Unit,
     onRefresh: () -> Unit,
     onRefreshPings: () -> Unit,
+    onToggleShowIp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
-    var elapsed by remember(vpnState.active) { mutableLongStateOf(0L) }
-    LaunchedEffect(vpnState.active, vpnState.connectedAt) {
-        if (!vpnState.active) {
-            elapsed = 0L
-            return@LaunchedEffect
-        }
-        val started = if (vpnState.connectedAt > 0L) vpnState.connectedAt else System.currentTimeMillis()
-        while (true) {
-            elapsed = ((System.currentTimeMillis() - started) / 1000L).coerceAtLeast(0L)
-            delay(1000L)
-        }
-    }
-
-    val selected = state.servers.getOrNull(state.selectedServer)
-    val isConnected = vpnState.active
-    val connecting = vpnState.serverName != null && !vpnState.active && vpnState.error == null
+    val palette = JopesColors.palette
+    val glass = rememberGlassState()
+    val phase = vpnState.phase
+    val isConnected = phase == VpnPhase.CONNECTED
+    val connecting = phase == VpnPhase.CONNECTING || phase == VpnPhase.RECONNECTING
     val error = vpnState.error ?: state.error
-    val phase = when {
-        isConnected -> ConnectionPhase.Connected
-        connecting -> ConnectionPhase.Connecting
-        vpnState.error != null -> ConnectionPhase.Error
-        else -> ConnectionPhase.Disconnected
-    }
-    val accountLabel = state.telegramId?.let { "tg_$it" }
-        ?: state.username?.takeIf { it.isNotBlank() }?.let { "@$it" }
-        ?: "Аккаунт"
+    val selectedIndex = state.selectedServer.coerceIn(0, (state.servers.size - 1).coerceAtLeast(0))
+    val selected = state.servers.getOrNull(selectedIndex)
     val activeServer = state.servers.firstOrNull { it.name == vpnState.serverName } ?: selected
     val activePing = activeServer?.let { state.pings[it.name] }
     val activeSamples = activeServer?.let { state.pingSamples[it.name].orEmpty() }.orEmpty()
     val activeUnreachable = activeServer != null && activeServer.name in state.pingUnreachable
     val splitModeLabel = when (state.preferences.splitMode.name) {
-        "ONLY_SELECTED" -> "Только выбранные (${state.preferences.splitPackages.size})"
-        "EXCLUDE_SELECTED" -> "Исключено: ${state.preferences.splitPackages.size}"
-        else -> "Все приложения"
+        "ONLY_SELECTED" -> "Только: ${state.preferences.splitPackages.size}"
+        "EXCLUDE_SELECTED" -> "Кроме: ${state.preferences.splitPackages.size}"
+        else -> "Все"
     }
     val reconnectNeeded = isConnected && (
         vpnState.splitMode != state.preferences.splitMode.name ||
             vpnState.splitPackages != state.preferences.splitPackages ||
             (selected != null && vpnState.serverName != null && selected.name != vpnState.serverName)
         )
+    var outboundIp by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(isConnected, state.preferences.showIp) {
+        outboundIp = null
+        if (!isConnected || !state.preferences.showIp) return@LaunchedEffect
+        while (true) {
+            val ip = withContext(Dispatchers.IO) {
+                runCatching {
+                    val connection = (URL("https://api.ipify.org").openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 4000
+                        readTimeout = 4000
+                    }
+                    connection.inputStream.bufferedReader().use { it.readText() }.trim()
+                        .takeIf { it.matches(Regex("[0-9a-fA-F.:]{3,45}")) }
+                }.getOrNull()
+            }
+            if (ip != null) {
+                outboundIp = ip
+                break
+            }
+            delay(5000L)
+        }
+    }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .background(JopesColors.Background)
-            .drawBehind {
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            JopesColors.AccentStart.copy(alpha = if (isConnected) 0.18f else 0.11f),
-                            JopesColors.BackgroundGlow.copy(alpha = 0.07f),
-                            Color.Transparent,
-                        ),
-                        center = Offset(size.width / 2f, size.height * 0.34f),
-                        radius = size.width * 0.95f,
-                    )
-                )
-            },
+            .background(palette.background)
+            .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    JopesLogo(size = 20.dp)
-                    Spacer(Modifier.size(8.dp))
-                    Text(
-                        text = "Jopes VPN",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = JopesColors.TextPrimary,
-                    )
-                    Spacer(Modifier.size(6.dp))
-                    PulseDot(
-                        color = when (phase) {
-                            ConnectionPhase.Connected -> JopesColors.Success
-                            ConnectionPhase.Connecting -> JopesColors.Warning
-                            ConnectionPhase.Error -> JopesColors.Error
-                            ConnectionPhase.Disconnected -> JopesColors.TextSecondary
-                        },
-                        size = 12.dp,
-                        pulsing = phase == ConnectionPhase.Connected || phase == ConnectionPhase.Connecting,
-                    )
-                }
-                AccountPill(label = accountLabel, glass = glass, onClick = onOpenSubscription)
-            }
-
-            Spacer(Modifier.height(44.dp))
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                JopesLogo(size = 28.dp)
+                Spacer(Modifier.size(8.dp))
                 Text(
-                    text = formatDuration(elapsed),
-                    style = TabularNumbers.merge(
-                        MaterialTheme.typography.displayLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-1.5).sp,
-                        )
-                    ),
-                    color = if (isConnected) Color.White else JopesColors.TextPrimary.copy(alpha = 0.86f),
-                    maxLines = 1,
+                    text = "Jopes VPN",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = palette.textPrimary,
                 )
-                Spacer(Modifier.height(10.dp))
-                AnimatedContent(
-                    targetState = phase,
-                    transitionSpec = {
-                        (fadeIn(tween(220))).togetherWith(fadeOut(tween(140)))
-                    },
-                    label = "phase",
-                ) { current ->
-                    val label = when (current) {
-                        ConnectionPhase.Connected -> "Подключено"
-                        ConnectionPhase.Connecting -> "Подключение…"
-                        ConnectionPhase.Error -> "Ошибка подключения"
-                        ConnectionPhase.Disconnected -> "Отключено"
+            }
+            Row(
+                modifier = Modifier
+                    .height(36.dp)
+                    .glass(glass, RoundedCornerShape(18.dp), blurRadius = 18.dp)
+                    .clickable(onClick = onOpenSubscription)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Person,
+                    contentDescription = null,
+                    tint = palette.brand,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.size(6.dp))
+                val badge = if (state.subscription?.status?.uppercase() == "ACTIVE") "PRO" else "FREE"
+                Text(
+                    text = badge,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = palette.textPrimary,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Column(
+            modifier = Modifier.fillMaxWidth().height(116.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            AnimatedContent(
+                targetState = phase,
+                transitionSpec = { fadeIn(tween(220)).togetherWith(fadeOut(tween(140))) },
+                label = "homeStatus",
+            ) { current ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    when (current) {
+                        VpnPhase.CONNECTED -> {
+                            SessionTimerText(connectedAt = vpnState.connectedAt)
+                            Spacer(Modifier.height(8.dp))
+                            StatusBadge(text = "Защищено", color = palette.good)
+                        }
+                        VpnPhase.CONNECTING, VpnPhase.RECONNECTING -> {
+                            Text(
+                                text = "Подключение…",
+                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                                color = palette.textPrimary,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = "${activeServer?.country() ?: "Сервер"} · ${activeServer?.protocolLabel() ?: ""}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        VpnPhase.ERROR -> {
+                            Text(
+                                text = "Ошибка подключения",
+                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                                color = palette.danger,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = sanitizeError(error ?: "Проверьте соединение"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        else -> {
+                            Text(
+                                text = "Не защищено",
+                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                                color = palette.textPrimary,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = "Ваш IP виден провайдеру",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textSecondary,
+                            )
+                        }
                     }
-                    val color = when (current) {
-                        ConnectionPhase.Connected -> JopesColors.Success
-                        ConnectionPhase.Connecting -> JopesColors.Warning
-                        ConnectionPhase.Error -> JopesColors.Error
-                        ConnectionPhase.Disconnected -> JopesColors.TextSecondary
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        PulseDot(
-                            color = color,
-                            size = 14.dp,
-                            pulsing = current != ConnectionPhase.Disconnected,
-                        )
-                        Spacer(Modifier.size(5.dp))
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(128.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(palette.surface1)
+                .border(1.dp, palette.border, RoundedCornerShape(16.dp))
+                .padding(14.dp),
+        ) {
+            if (isConnected && activeServer != null) {
+                Column(Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ServerFlag(server = activeServer, size = 24.dp)
+                        Spacer(Modifier.size(8.dp))
                         Text(
-                            text = label,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                            color = color,
+                            text = activeServer.country(),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "Сменить ›",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.brand,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onOpenServers)
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TelemetryCell(
+                            label = "↓ Приём",
+                            value = formatMbps(vpnState.downMbps),
+                            color = palette.textPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TelemetryCell(
+                            label = "↑ Отдача",
+                            value = formatMbps(vpnState.upMbps),
+                            color = palette.textPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TelemetryCell(
+                            label = "Пинг",
+                            value = when {
+                                activeUnreachable -> "Таймаут"
+                                activePing != null -> "$activePing мс"
+                                else -> "—"
+                            },
+                            color = pingStatusColor(activePing, activeUnreachable),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = if (state.preferences.showIp) {
+                                    outboundIp?.let { "IP: ${maskIp(it)}" } ?: "IP: •••.•••.•••.•••"
+                                } else {
+                                    "IP: скрыт"
+                                },
+                                style = TabularNumbers.merge(MaterialTheme.typography.labelSmall),
+                                color = palette.textTertiary,
+                                maxLines = 1,
+                            )
+                            Spacer(Modifier.size(4.dp))
+                            Icon(
+                                imageVector = if (state.preferences.showIp) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                contentDescription = "Показать IP",
+                                tint = palette.textTertiary,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clickable(onClick = onToggleShowIp),
+                            )
+                        }
+                        PingSparkline(
+                            samples = activeSamples,
+                            color = pingStatusColor(activePing, activeUnreachable),
+                            width = 56.dp,
+                            height = 18.dp,
+                        )
+                        Text(
+                            text = "Сессия: ${formatBytes(vpnState.downBytes + vpnState.upBytes)}",
+                            style = TabularNumbers.merge(MaterialTheme.typography.labelSmall),
+                            color = palette.textTertiary,
                             maxLines = 1,
                         )
                     }
                 }
-                Spacer(Modifier.height(16.dp))
-                if (isConnected && activeServer != null) {
-                    ActiveServerCard(
-                        server = activeServer,
-                        ping = activePing,
-                        samples = activeSamples,
-                        unreachable = activeUnreachable,
-                        downMbps = vpnState.downMbps,
-                        upMbps = vpnState.upMbps,
-                        onClick = onOpenServers,
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ReadinessCell(
+                        title = "Kill Switch",
+                        subtitle = if (vpnState.lockdown) "Lockdown" else if (vpnState.alwaysOn) "Always-on" else "Не настроен",
+                        ok = vpnState.lockdown || vpnState.alwaysOn,
+                        modifier = Modifier.weight(1f),
                     )
-                } else if (selected != null) {
-                    IdleServerRow(server = selected, ping = state.pings[selected.name], onClick = onOpenServers)
-                }
-                if (error != null) {
-                    Spacer(Modifier.height(12.dp))
-                    ErrorBanner(
-                        message = error,
-                        onRetry = {
-                            if (phase == ConnectionPhase.Error) onReconnect() else onRefresh()
-                        },
+                    ReadinessCell(
+                        title = "Туннель",
+                        subtitle = if (state.preferences.lanBypass) "LAN обход" else "Весь трафик",
+                        ok = true,
+                        modifier = Modifier.weight(1f),
                     )
-                }
-                if (reconnectNeeded) {
-                    Spacer(Modifier.height(12.dp))
-                    ReconnectBanner(onReconnect = onReconnect)
+                    ReadinessCell(
+                        title = "DNS",
+                        subtitle = if (state.preferences.customDns.isBlank()) "Авто" else "Свой",
+                        ok = true,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
+        }
 
-            Spacer(Modifier.weight(1f))
+        if (error != null && phase != VpnPhase.ERROR) {
+            Spacer(Modifier.height(10.dp))
+            Banner(text = sanitizeError(error), color = palette.danger, action = "Повторить", onAction = onRefresh)
+        }
+        if (reconnectNeeded) {
+            Spacer(Modifier.height(10.dp))
+            Banner(text = "Сервер или маршрутизация изменены", color = palette.warning, action = "Переподключить", onAction = onReconnect)
+        }
+
+        Spacer(Modifier.height(18.dp))
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
             PowerButton(
-                active = isConnected,
-                enabled = selected != null && phase != ConnectionPhase.Connecting,
+                phase = phase,
+                enabled = selected != null && !connecting && phase != VpnPhase.STOPPING,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     if (isConnected) onDisconnect() else onConnect()
                 },
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-            )
-            Spacer(Modifier.height(24.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ActionChip(
-                    label = "Раздельный туннель · $splitModeLabel",
-                    onClick = onOpenSplitTunnel,
-                )
-                Spacer(Modifier.width(8.dp))
-                ActionChip(
-                    label = "Тест скорости",
-                    icon = true,
-                    onClick = onOpenSpeed,
-                )
-            }
-            Spacer(Modifier.height(292.dp))
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
-                .background(JopesColors.Surface)
-                .padding(top = 10.dp, bottom = 112.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .width(36.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.14f))
             )
             Spacer(Modifier.height(10.dp))
+            Text(
+                text = when (phase) {
+                    VpnPhase.CONNECTED -> "Отключить"
+                    VpnPhase.CONNECTING, VpnPhase.RECONNECTING -> "Подключение…"
+                    VpnPhase.ERROR -> "Повторить"
+                    else -> "Подключить"
+                },
+                style = MaterialTheme.typography.labelLarge,
+                color = palette.textSecondary,
+            )
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            QuickAction(
+                icon = { Icon(Icons.Rounded.CallSplit, null, tint = palette.brand, modifier = Modifier.size(18.dp)) },
+                label = "Туннель: $splitModeLabel",
+                onClick = onOpenSplitTunnel,
+                modifier = Modifier.weight(1f),
+            )
+            QuickAction(
+                icon = { Icon(Icons.Rounded.Speed, null, tint = palette.brand, modifier = Modifier.size(18.dp)) },
+                label = "Тест скорости",
+                onClick = onOpenSpeed,
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        Spacer(Modifier.height(22.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Текущий сервер",
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.textSecondary,
+            )
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = !state.pingRefreshing, onClick = onRefreshPings)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
-                    text = "ЛОКАЦИИ",
-                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
-                    color = JopesColors.TextSecondary,
-                )
+                if (state.pingRefreshing) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = palette.brand,
+                    )
+                } else {
+                    Icon(Icons.Rounded.Refresh, null, tint = palette.brand, modifier = Modifier.size(14.dp))
+                }
+                Spacer(Modifier.size(4.dp))
                 Text(
                     text = if (state.pingRefreshing) "Проверяем…" else "Обновить пинг",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (state.pingRefreshing) JopesColors.TextSecondary else JopesColors.AccentStart,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(enabled = !state.pingRefreshing, onClick = onRefreshPings)
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            if (state.servers.isEmpty()) {
-                Text(
-                    text = if (connecting) "Загружаем список серверов…" else "Серверов пока нет",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = JopesColors.TextSecondary,
-                    modifier = Modifier.padding(horizontal = 28.dp, vertical = 12.dp),
-                )
-                if (!connecting) {
-                    Text(
-                        text = "Повторить",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = JopesColors.AccentStart,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClick = onRefresh)
-                            .padding(horizontal = 28.dp, vertical = 8.dp),
-                    )
-                }
-            } else {
-                LocationCarousel(
-                    servers = state.servers,
-                    selectedIndex = state.selectedServer,
-                    connectedName = if (isConnected) vpnState.serverName else null,
-                    pings = state.pings,
-                    unreachable = state.pingUnreachable,
-                    downMbps = vpnState.downMbps,
-                    upMbps = vpnState.upMbps,
-                    onSelect = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSelectServer(it)
-                    },
+                    color = palette.brand,
                 )
             }
         }
+        Spacer(Modifier.height(8.dp))
+        if (selected != null) {
+            CurrentServerCard(
+                server = selected,
+                occurrence = occurrenceOf(state.servers, selectedIndex),
+                ping = state.pings[selected.name],
+                unreachable = selected.name in state.pingUnreachable,
+                connected = isConnected,
+                onClick = onOpenServers,
+            )
+        } else {
+            Text(
+                text = if (state.loading) "Загружаем список серверов…" else "Серверов пока нет",
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.textSecondary,
+                modifier = Modifier.padding(vertical = 12.dp),
+            )
+        }
+        if (state.skippedNodes > 0) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Обновлено: ${state.servers.size} нод (пропущено: ${state.skippedNodes})",
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.textTertiary,
+            )
+        }
+        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.navigationBarsPadding())
     }
 }
 
+private fun occurrenceOf(servers: List<ServerProfile>, index: Int): Int {
+    val target = servers.getOrNull(index) ?: return 1
+    val base = target.country()
+    var count = 0
+    servers.forEachIndexed { i, server ->
+        if (server.country() == base) {
+            count += 1
+            if (i == index) return count
+        }
+    }
+    return 1
+}
+
 @Composable
-private fun ActiveServerCard(
-    server: ServerProfile,
-    ping: Int?,
-    samples: List<Int>,
-    unreachable: Boolean,
-    downMbps: Double,
-    upMbps: Double,
-    onClick: () -> Unit,
-) {
-    val pingColor = pingStatusColor(ping, unreachable)
-    val shape = RoundedCornerShape(20.dp)
-    Column(
+private fun SessionTimerText(connectedAt: Long) {
+    var elapsed by remember(connectedAt) { mutableLongStateOf(0L) }
+    LaunchedEffect(connectedAt) {
+        val started = if (connectedAt > 0L) connectedAt else System.currentTimeMillis()
+        while (true) {
+            elapsed = ((System.currentTimeMillis() - started) / 1000L).coerceAtLeast(0L)
+            delay(1000L)
+        }
+    }
+    Text(
+        text = formatDuration(elapsed),
+        style = TabularNumbers.merge(
+            MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Bold)
+        ),
+        color = JopesColors.palette.textPrimary,
+        maxLines = 1,
+    )
+}
+
+@Composable
+private fun StatusBadge(text: String, color: Color) {
+    Row(
         modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(JopesColors.SurfaceRaised.copy(alpha = 0.82f))
-            .border(1.dp, Color.White.copy(alpha = 0.07f), shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .clip(RoundedCornerShape(999.dp))
+            .background(color.copy(alpha = 0.16f))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = server.country(),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = JopesColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = server.protocolLabel(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = JopesColors.TextSecondary,
-                    maxLines = 1,
-                )
-            }
-            PingBadge(ping = ping, unreachable = unreachable, pulsing = !unreachable && ping != null)
-            Spacer(Modifier.width(10.dp))
-            PingSparkline(samples = samples, color = pingColor, width = 64.dp, height = 24.dp)
-        }
-        Spacer(Modifier.height(12.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(JopesColors.Outline)
+        PulseDot(color = color, size = 10.dp, pulsing = true)
+        Spacer(Modifier.size(6.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = color,
         )
-        Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            TrafficStat(label = "↓ Приём", value = formatMbps(downMbps))
-            TrafficStat(label = "↑ Отдача", value = formatMbps(upMbps))
-            TrafficStat(label = "Пинг", value = if (unreachable) "Нет ответа" else ping?.let { "$it мс" } ?: "—")
-        }
     }
 }
 
 @Composable
-private fun TrafficStat(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.Start) {
+private fun TelemetryCell(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
+    val palette = JopesColors.palette
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(palette.surface2)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+    ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = JopesColors.TextSecondary,
+            color = palette.textTertiary,
+            maxLines = 1,
         )
+        Spacer(Modifier.height(2.dp))
         Text(
             text = value,
-            style = TabularNumbers.merge(MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)),
-            color = JopesColors.TextPrimary,
+            style = TabularNumbers.merge(MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)),
+            color = color,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
 @Composable
-private fun IdleServerRow(server: ServerProfile, ping: Int?, onClick: () -> Unit) {
+private fun ReadinessCell(title: String, subtitle: String, ok: Boolean, modifier: Modifier = Modifier) {
+    val palette = JopesColors.palette
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.surface2)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        PulseDot(color = if (ok) palette.good else palette.textTertiary, size = 10.dp, pulsing = false)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = palette.textPrimary,
+            maxLines = 1,
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.textTertiary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun QuickAction(
+    icon: @Composable () -> Unit,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = JopesColors.palette
     Row(
-        modifier = Modifier
+        modifier = modifier
+            .height(48.dp)
             .clip(RoundedCornerShape(14.dp))
+            .background(palette.surface1)
+            .border(1.dp, palette.border, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
     ) {
-        Text(
-            text = "Выбран: ${server.country()} · ${server.protocolLabel()}",
-            style = MaterialTheme.typography.bodySmall,
-            color = JopesColors.TextSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        if (ping != null) {
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "$ping мс",
-                style = TabularNumbers.merge(MaterialTheme.typography.labelSmall),
-                color = pingStatusColor(ping, false),
-            )
-        }
-    }
-}
-
-@Composable
-private fun PingBadge(ping: Int?, unreachable: Boolean, pulsing: Boolean) {
-    val color = pingStatusColor(ping, unreachable)
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(color.copy(alpha = 0.14f))
-            .padding(horizontal = 8.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        PulseDot(
-            color = color,
-            size = 12.dp,
-            pulsing = pulsing,
-        )
-        Spacer(Modifier.size(4.dp))
-        Text(
-            text = when {
-                unreachable -> "Нет ответа"
-                ping == null -> "…"
-                else -> "$ping мс"
-            },
-            style = TabularNumbers.merge(MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)),
-            color = color,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun ErrorBanner(message: String, onRetry: () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(JopesColors.Error.copy(alpha = 0.12f))
-            .border(1.dp, JopesColors.Error.copy(alpha = 0.32f), shape)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = classifyError(message),
-            style = MaterialTheme.typography.bodySmall,
-            color = JopesColors.TextPrimary,
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = "Повторить",
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = JopesColors.Error,
-            modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .clickable(onClick = onRetry)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-        )
-    }
-}
-
-@Composable
-private fun ReconnectBanner(onReconnect: () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(JopesColors.Warning.copy(alpha = 0.12f))
-            .border(1.dp, JopesColors.Warning.copy(alpha = 0.32f), shape)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = "Сервер или маршрутизация изменены",
-            style = MaterialTheme.typography.bodySmall,
-            color = JopesColors.TextPrimary,
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = "Переподключить",
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = JopesColors.Warning,
-            modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .clickable(onClick = onReconnect)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-        )
-    }
-}
-
-fun classifyError(message: String): String {
-    val lower = message.lowercase()
-    return when {
-        lower.contains("timeout") || lower.contains("таймаут") || lower.contains("timed out") -> "Сервер не отвечает. Таймаут."
-        lower.contains("unable to resolve") || lower.contains("unknown host") || lower.contains("resolve") -> "Нет сети или сервер не найден."
-        lower.contains("network is unreachable") || lower.contains("no route") || lower.contains("нет соединения") -> "Нет интернета."
-        lower.contains("refused") || lower.contains("unreachable") || lower.contains("недоступ") -> "Сервер недоступен."
-        lower.contains("permission") || lower.contains("denied") -> "Нет разрешения на VPN."
-        else -> message
-    }
-}
-
-@Composable
-private fun ActionChip(label: String, icon: Boolean = false, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .height(34.dp)
-            .clip(RoundedCornerShape(17.dp))
-            .background(JopesColors.SurfaceRaised.copy(alpha = 0.9f))
-            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(17.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (icon) {
-            androidx.compose.material3.Icon(
-                imageVector = Icons.Rounded.Speed,
-                contentDescription = null,
-                tint = JopesColors.AccentStart,
-                modifier = Modifier.size(14.dp),
-            )
-            Spacer(Modifier.width(5.dp))
-        }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = JopesColors.TextPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun AccountPill(label: String, glass: GlassState, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .height(36.dp)
-            .glass(glass, RoundedCornerShape(18.dp), blurRadius = 18.dp)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(JopesColors.AccentStart)
-        )
+        icon()
         Spacer(Modifier.size(6.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = JopesColors.TextPrimary,
+            style = MaterialTheme.typography.labelMedium,
+            color = palette.textPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun CurrentServerCard(
+    server: ServerProfile,
+    occurrence: Int,
+    ping: Int?,
+    unreachable: Boolean,
+    connected: Boolean,
+    onClick: () -> Unit,
+) {
+    val palette = JopesColors.palette
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.surface1)
+            .border(1.dp, palette.border, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ServerFlag(server = server, size = 32.dp)
+        Spacer(Modifier.size(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = server.uniqueDisplayName(occurrence),
+                style = MaterialTheme.typography.titleMedium,
+                color = palette.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "${server.protocolLabel()} · ${server.roleBadge()}",
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (!connected) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(pingStatusColor(ping, unreachable).copy(alpha = 0.14f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PulseDot(color = pingStatusColor(ping, unreachable), size = 10.dp, pulsing = ping != null && !unreachable)
+                Spacer(Modifier.size(4.dp))
+                Text(
+                    text = when {
+                        unreachable -> "Таймаут"
+                        ping != null -> "$ping мс"
+                        else -> "…"
+                    },
+                    style = TabularNumbers.merge(MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)),
+                    color = pingStatusColor(ping, unreachable),
+                    maxLines = 1,
+                )
+            }
+        }
+        Spacer(Modifier.size(6.dp))
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = palette.textTertiary,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
+private fun Banner(text: String, color: Color, action: String, onAction: () -> Unit) {
+    val palette = JopesColors.palette
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(color.copy(alpha = 0.12f))
+            .border(1.dp, color.copy(alpha = 0.32f), shape)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.textPrimary,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = action,
+            style = MaterialTheme.typography.labelMedium,
+            color = color,
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(onClick = onAction)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
         )
     }
 }
