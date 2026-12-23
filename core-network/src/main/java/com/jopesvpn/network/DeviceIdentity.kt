@@ -10,7 +10,9 @@ import java.util.UUID
 
 class DeviceIdentity(context: Context) {
     private val appContext = context.applicationContext
-    private val prefs = createPrefs()
+    private val prefs: android.content.SharedPreferences = runCatching { createPrefs() }.getOrElse {
+        appContext.getSharedPreferences(FALLBACK_NAME, Context.MODE_PRIVATE)
+    }
 
     private fun createPrefs(): android.content.SharedPreferences {
         val masterKey = MasterKey.Builder(appContext)
@@ -65,6 +67,7 @@ class DeviceIdentity(context: Context) {
 
     private companion object {
         const val PREFS_NAME = "jopes_device_secure"
+        const val FALLBACK_NAME = "jopes_device_fallback"
         const val LEGACY_PREFS = "jopes_device"
         const val KEY_HWID = "hwid"
         const val LEGACY_EMULATOR_ID = "9774d56d682e549c"

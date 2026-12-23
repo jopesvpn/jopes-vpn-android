@@ -6,7 +6,8 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 
 class SessionStore(context: Context) {
-    private val prefs: SharedPreferences = createPrefs(context)
+    private val fallbackPrefs: SharedPreferences = context.applicationContext.getSharedPreferences(FALLBACK_NAME, Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences = runCatching { createPrefs(context) }.getOrElse { fallbackPrefs }
 
     private fun createPrefs(context: Context): SharedPreferences {
         val masterKey = MasterKey.Builder(context)
@@ -48,6 +49,7 @@ class SessionStore(context: Context) {
 
     private companion object {
         const val PREFS_NAME = "jopes_session"
+        const val FALLBACK_NAME = "jopes_session_fallback"
         const val KEY_TOKEN = "token"
         const val KEY_TELEGRAM_ID = "telegram_id"
         const val KEY_NAME = "name"

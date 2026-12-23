@@ -16,10 +16,10 @@ import java.util.concurrent.TimeUnit
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
 
-    val sessionStore: SessionStore = SessionStore(appContext)
-    val settingsStore: AppSettingsStore = AppSettingsStore(appContext)
-    val deviceIdentity: DeviceIdentity = DeviceIdentity(appContext)
-    val connectionStore: ConnectionStore = ConnectionStore(appContext)
+    val sessionStore: SessionStore by lazy { SessionStore(appContext) }
+    val settingsStore: AppSettingsStore by lazy { AppSettingsStore(appContext) }
+    val deviceIdentity: DeviceIdentity by lazy { DeviceIdentity(appContext) }
+    val connectionStore: ConnectionStore by lazy { ConnectionStore(appContext) }
 
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)

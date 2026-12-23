@@ -204,7 +204,7 @@ fun SettingsScreen(
         SettingsGroup {
             SettingRow(
                 title = "Раздельный туннель",
-                subtitle = splitModeSubtitle(prefs.splitMode, prefs.splitPackages.size),
+                subtitle = splitModeSubtitle(prefs.splitMode, prefs.splitPackages.count { it != context.packageName }),
                 trailing = { RowIcon(Icons.AutoMirrored.Rounded.KeyboardArrowRight) },
                 onClick = onOpenSplitTunnel,
             )
@@ -311,7 +311,7 @@ fun SettingsScreen(
                 subtitle = "Версия, сеть, сервер, настройки и система",
                 trailing = { RowIcon(Icons.Rounded.ContentCopy) },
                 onClick = {
-                    val text = buildDiagnostics(state, vpnState, batteryIgnored)
+                    val text = buildDiagnostics(state, vpnState, batteryIgnored, context)
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clipboard.setPrimaryClip(ClipData.newPlainText("Jopes VPN diagnostics", text))
                     scope.launch {
@@ -479,13 +479,14 @@ private fun openUrl(context: Context, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
 
-private fun buildDiagnostics(state: AppUiState, vpnState: VpnState, batteryIgnored: Boolean): String {
+private fun buildDiagnostics(state: AppUiState, vpnState: VpnState, batteryIgnored: Boolean, context: android.content.Context): String {
     val server = state.servers.firstOrNull { it.name == vpnState.serverName }
         ?: state.servers.getOrNull(state.selectedServer)
     val prefs = state.preferences
+    val splitCount = prefs.splitPackages.count { it != BuildConfig.APPLICATION_ID }
     val routing = when (prefs.splitMode.name) {
-        "ONLY_SELECTED" -> "Только выбранные (${prefs.splitPackages.size - 1})"
-        "EXCLUDE_SELECTED" -> "Исключено приложений (${prefs.splitPackages.size - 1})"
+        "ONLY_SELECTED" -> "Только выбранные ($splitCount)"
+        "EXCLUDE_SELECTED" -> "Исключено приложений ($splitCount)"
         else -> "Все приложения"
     }
     val xrayVersion = runCatching { XrayCore().version }.getOrDefault("")
@@ -526,6 +527,14 @@ private fun buildDiagnostics(state: AppUiState, vpnState: VpnState, batteryIgnor
             appendLine("Подписка: ${sub.status}${if (sub.expiresAt != null) " · до ${com.jopesvpn.mobile.ui.formatExpiry(sub.expiresAt)}" else ""}")
         } else {
             appendLine("Подписка: нет данных")
+        }
+        val crash = runCatching {
+            java.io.File(context.filesDir, "last_crash.txt").takeIf { it.exists() }?.readText()
+        }.getOrNull()
+        if (!crash.isNullOrBlank()) {
+            appendLine("")
+            appendLine("--- Последний сбой ---")
+            appendLine(crash.trim())
         }
     }.trim()
 }

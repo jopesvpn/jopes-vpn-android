@@ -15,7 +15,9 @@ data class SavedConnection(
 
 class ConnectionStore(context: Context) {
     private val appContext = context.applicationContext
-    private val prefs: SharedPreferences = createPrefs()
+    private val prefs: SharedPreferences = runCatching { createPrefs() }.getOrElse {
+        appContext.getSharedPreferences(FALLBACK_NAME, Context.MODE_PRIVATE)
+    }
 
     init {
         runCatching { appContext.deleteSharedPreferences(LEGACY_PREFS) }
@@ -63,6 +65,7 @@ class ConnectionStore(context: Context) {
 
     private companion object {
         const val PREFS_NAME = "jopes_connection_secure"
+        const val FALLBACK_NAME = "jopes_connection_fallback"
         const val LEGACY_PREFS = "jopes_connection"
         const val KEY_OUTBOUND = "outbound"
         const val KEY_NAME = "name"

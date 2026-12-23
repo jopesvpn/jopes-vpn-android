@@ -122,9 +122,10 @@ fun HomeScreen(
     val activePing = activeServer?.let { state.pings[it.name] }
     val activeSamples = activeServer?.let { state.pingSamples[it.name].orEmpty() }.orEmpty()
     val activeUnreachable = activeServer != null && activeServer.name in state.pingUnreachable
+    val splitCount = state.preferences.splitPackages.count { it != context.packageName }
     val splitModeLabel = when (state.preferences.splitMode.name) {
-        "ONLY_SELECTED" -> "Только ${state.preferences.splitPackages.size}"
-        "EXCLUDE_SELECTED" -> "Кроме ${state.preferences.splitPackages.size}"
+        "ONLY_SELECTED" -> "Только $splitCount"
+        "EXCLUDE_SELECTED" -> "Кроме $splitCount"
         else -> "Все приложения"
     }
     val reconnectNeeded = isConnected && (
