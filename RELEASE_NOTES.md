@@ -1,35 +1,24 @@
-# Jopes VPN 0.2.0-beta.4
+# Jopes VPN 0.2.0-beta.5
 
-Версия: `0.2.0-beta.4`
-versionCode: `20004`
+Версия: `0.2.0-beta.5`
+versionCode: `20005`
 Дата: 2026-12-23
 
 ## Изменения
 
-- Навигация: названия вкладок скрыты, показываются только у активной.
-- Аккаунт: имя и аватар из Telegram (`/api/mobile/avatar` с fallback на `t.me/i/userpic`), вместо чипа `PRO/FREE`.
-- «Скопировать диагностику»: расширенный отчёт для поддержки (версия, Android, устройство, Xray, VPN, сервер, пинг, скорость, трафик, ошибка, настройки, Kill Switch, батарея, подписка) без IP, токенов и ключей.
-- VPN: MTU 1380 синхронизирован с `hev`, `hev` таймауты, IPv6-маршрут согласован с `hev` (`fdfe:dcba:9876::1`), `domainStrategy AsIs` без AdBlock, `loglevel warning`, троттлинг уведомления.
-- Спидтест: прогревочный ping-запрос, честный джиттер, параллельная отдача 3 потоками.
-- Политика конфиденциальности: `https://arzhelper.tech/legal/privacy`.
+- Экран «Серверы»: новая категория `Мосты` (фильтр + отдельная группа в списке для хостов-мостов вроде «Россия · Мост в Швецию», определяется по имени/маркеру `мост`/`bridge`).
 
 ## APK
 
 | Файл | ABI | Размер | SHA-256 |
 |---|---|---:|---|
-| `app-arm64-v8a-release.apk` | `arm64-v8a` | 45 067 527 Б | `eac4436ebac98a9a034686b77216a457f93077d96a7316f49c6a0f776d8d234f` |
-| `app-armeabi-v7a-release.apk` | `armeabi-v7a` | 44 248 335 Б | `eb52d73c47fc04028cb087e90f1ff91b158554ee7d398bb0bff4c8016789500b` |
-| `app-universal-release.apk` | `arm64-v8a`, `armeabi-v7a` | 151 118 826 Б | `4e5df645133bb45b8617821d01abd2ceabdf50ccc0696ea825b15df4e2ad607d` |
+| `app-arm64-v8a-release.apk` | `arm64-v8a` | 45 067 527 Б | `ac8d644eb1ffc7f7f7512398a462a7f2db4492d2ed67a5416723202a8f348443` |
+| `app-armeabi-v7a-release.apk` | `armeabi-v7a` | 44 248 335 Б | `9d1d716e49404912feb29980eba3c3f5085c3249b7dcb420d0d73130fb11a9d0` |
+| `app-universal-release.apk` | `arm64-v8a`, `armeabi-v7a` | 151 118 826 Б | `c99db2f2024a34089dc74cc4a14e5d59bfac0e80d3cad13ef43d79e68fb15082` |
 
 Подпись: `CN=Jopes VPN, O=Jopes VPN, C=RU`
 SHA-256 сертификата: `0273ddfc883a35f5e2183e65f540d06528f2df43c501a799cf2b4683e96dc204`
 
-## Серверная часть (панель Remnawave)
-
-- Отключены нестабильные/дублирующие хосты: `⚡ Быстрый` (SE/RU), `Hysteria` (SE), `Hysteria 2` (SE/RU), `Мост в Швецию` (RU). Рабочие хосты `VLESS Reality`, `XHTTP Reality`, `XHTTP TLS`, `Trojan`, `Shadowsocks` помечены тегом `JOPES_APP`.
-- Правило `Jopes VPN — приложение` теперь отдаёт только `JOPES_APP` (`includeHostsByTags`), правило `Happ/INCY/RenoarX` — все остальные (`excludeHostsByTags: JOPES_APP`).
-- Бэкап состояния панели до правок: `/root/panel-backup-20261223/all.json` на swe1.
-
 ## Примечания
 
-- Тег релиза: `android-20004-0.2.0-beta.4`.
+- Тег релиза: `android-20005-0.2.0-beta.5`.

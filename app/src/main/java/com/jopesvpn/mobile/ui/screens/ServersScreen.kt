@@ -73,8 +73,9 @@ import com.jopesvpn.subscription.country
 import com.jopesvpn.subscription.protocolLabel
 import com.jopesvpn.subscription.roleBadge
 import com.jopesvpn.subscription.uniqueDisplayName
+import com.jopesvpn.subscription.isBridge
 
-private val baseFilters = listOf("Все", "Избранные", "Быстрые")
+private val baseFilters = listOf("Все", "Избранные", "Быстрые", "Мосты")
 
 @Composable
 fun ServersScreen(
@@ -122,6 +123,7 @@ fun ServersScreen(
                 ping != null && ping < PING_GOOD_MAX_MS && server.name !in state.pingUnreachable
             }
             filter == "Избранные" -> pool.filter { (_, server) -> server.id in favorites }
+            filter == "Мосты" -> pool.filter { (_, server) -> server.isBridge() }
             filter in countries -> pool.filter { (_, server) -> server.country() == filter }
             else -> pool
         }
@@ -256,8 +258,8 @@ fun ServersScreen(
                         EmptyState(text = "Ничего не найдено", onRetry = null)
                     }
                 }
-                if (filter == "Все" || filter == "Избранные" || filter == "Быстрые") {
-                    val groups = filtered.groupBy { it.second.country() }
+                if (filter == "Все" || filter == "Избранные" || filter == "Быстрые" || filter == "Мосты") {
+                    val groups = filtered.groupBy { pair -> if (pair.second.isBridge()) "Мосты" else pair.second.country() }
                     groups.forEach { (country, list) ->
                         val expanded = country !in collapsed
                         item(key = "group:$country") {
