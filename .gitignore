@@ -16,3 +16,6 @@ captures/
 *.aab
 CHECKLIST.md
 .DS_Store
+.claude/
+AGENTS.md
+CLAUDE.md
