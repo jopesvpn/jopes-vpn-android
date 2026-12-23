@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -168,33 +169,39 @@ private fun NavItem(tab: AppTab, selected: Boolean, onClick: () -> Unit, modifie
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(
-            imageVector = tab.icon,
-            contentDescription = tab.title,
-            tint = tint,
-            modifier = Modifier
-                .size(22.dp)
-                .graphicsLayer {
-                    scaleX = bounce.value
-                    scaleY = bounce.value
-                },
-        )
-        androidx.compose.animation.AnimatedVisibility(
-            visible = selected,
-            enter = androidx.compose.animation.fadeIn(tween(180)),
-            exit = androidx.compose.animation.fadeOut(tween(120)),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.height(2.dp))
-                Text(
-                    text = tab.title,
-                    color = tint,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            Icon(
+                imageVector = tab.icon,
+                contentDescription = tab.title,
+                tint = tint,
+                modifier = Modifier
+                    .size(22.dp)
+                    .graphicsLayer {
+                        scaleX = bounce.value
+                        scaleY = bounce.value
+                    },
+            )
+            androidx.compose.animation.AnimatedVisibility(
+                visible = selected,
+                enter = androidx.compose.animation.fadeIn(tween(180)) + androidx.compose.animation.slideInHorizontally(tween(180), initialOffsetX = { -it / 3 }),
+                exit = androidx.compose.animation.fadeOut(tween(120)) + androidx.compose.animation.slideOutHorizontally(tween(120), targetOffsetX = { -it / 3 }),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.size(6.dp))
+                    Text(
+                        text = tab.title,
+                        color = tint,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

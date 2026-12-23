@@ -74,6 +74,7 @@ import com.jopesvpn.subscription.protocolLabel
 import com.jopesvpn.subscription.roleBadge
 import com.jopesvpn.subscription.uniqueDisplayName
 import com.jopesvpn.subscription.isBridge
+import com.jopesvpn.subscription.bridgeTitle
 
 private val baseFilters = listOf("Все", "Избранные", "Быстрые", "Мосты")
 
@@ -91,15 +92,13 @@ fun ServersScreen(
     val palette = JopesColors.palette
     val haptic = LocalHapticFeedback.current
     var query by rememberSaveable { mutableStateOf("") }
-    var filter by rememberSaveable { mutableStateOf("Все") }
-    var collapsed by remember { mutableStateOf(setOf<String>()) }
+    var collapsed by remember { mutableStateOf<Set<String>?>(null) }
     var infoVisible by remember { mutableStateOf(false) }
     val favorites = state.preferences.favorites
     val indexed = remember(state.servers) { state.servers.withIndex().map { it.index to it.value } }
     val countries = remember(state.servers) {
         state.servers.map { it.country() }.distinct().sorted()
     }
-    val filters = baseFilters + countries
     val occurrences = remember(state.servers) {
         val counters = mutableMapOf<String, Int>()
         state.servers.map { server ->
@@ -112,21 +111,16 @@ fun ServersScreen(
     val totals = remember(state.servers) {
         state.servers.groupingBy { it.country() }.eachCount()
     }
-    val filtered = remember(state.servers, query, filter, state.pings, state.pingUnreachable, favorites) {
+    val groupKeys = remember(state.servers) {
+        state.servers.map { if (it.isBridge()) "Мосты" else it.country() }.distinct()
+    }
+    val collapsedKeys = collapsed ?: groupKeys.toSet()
+    val filtered = remember(state.servers, query, state.pings, state.pingUnreachable, favorites) {
         val searched = ServerFilter(state.servers).search(query)
         val pool = searched.mapNotNull { server ->
             indexed.firstOrNull { it.second == server }?.let { it.first to server }
         }
-        val selected = when {
-            filter == "Быстрые" -> pool.filter { (_, server) ->
-                val ping = state.pings[server.name]
-                ping != null && ping < PING_GOOD_MAX_MS && server.name !in state.pingUnreachable
-            }
-            filter == "Избранные" -> pool.filter { (_, server) -> server.id in favorites }
-            filter == "Мосты" -> pool.filter { (_, server) -> server.isBridge() }
-            filter in countries -> pool.filter { (_, server) -> server.country() == filter }
-            else -> pool
-        }
+        val selected = pool
         selected.sortedWith(
             compareBy<Pair<Int, ServerProfile>>(
                 { (_, server) -> server.name in state.pingUnreachable || !isGreenPing(state.pings[server.name]) },
@@ -211,28 +205,6 @@ fun ServersScreen(
         Spacer(Modifier.height(12.dp))
         SearchField(value = query, onValueChange = { query = it })
         Spacer(Modifier.height(10.dp))
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                filters.forEach { item ->
-                    FilterChip(label = item, selected = filter == item, onClick = { filter = item })
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .width(28.dp)
-                    .height(36.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(palette.background.copy(alpha = 0f), palette.background)
-                        )
-                    )
-            )
-        }
-        Spacer(Modifier.height(10.dp))
 
         val error = state.error
         when {
@@ -258,10 +230,10 @@ fun ServersScreen(
                         EmptyState(text = "Ничего не найдено", onRetry = null)
                     }
                 }
-                if (filter == "Все" || filter == "Избранные" || filter == "Быстрые" || filter == "Мосты") {
+                run {
                     val groups = filtered.groupBy { pair -> if (pair.second.isBridge()) "Мосты" else pair.second.country() }
                     groups.forEach { (country, list) ->
-                        val expanded = country !in collapsed
+                        val expanded = country !in collapsedKeys
                         item(key = "group:$country") {
                             CountryHeader(
                                 country = country,
@@ -270,7 +242,7 @@ fun ServersScreen(
                                 unreachable = state.pingUnreachable,
                                 expanded = expanded,
                                 onClick = {
-                                    collapsed = if (expanded) collapsed + country else collapsed - country
+                                    collapsed = if (expanded) collapsedKeys + country else collapsedKeys - country
                                 },
                             )
                         }
@@ -281,10 +253,10 @@ fun ServersScreen(
                                 contentType = { _, pair -> pair.second.protocol },
                             ) { _, pair ->
                                 val (originalIndex, server) = pair
-                                val occurrence = occurrences.getOrElse(originalIndex) { 1 }
+                                val displayTitle = if (server.isBridge()) server.bridgeTitle() else server.country()
                                 ServerCard(
                                     server = server,
-                                    title = server.uniqueDisplayName(occurrence, totals[server.country()] ?: 1),
+                                    title = displayTitle,
                                     selected = originalIndex == state.selectedServer,
                                     ping = state.pings[server.name],
                                     unreachable = server.name in state.pingUnreachable,
@@ -297,28 +269,6 @@ fun ServersScreen(
                                 )
                             }
                         }
-                    }
-                } else {
-                    itemsIndexed(
-                        items = filtered,
-                        key = { _, pair -> "${pair.second.name}|${pair.second.address}|${pair.second.port}" },
-                        contentType = { _, pair -> pair.second.protocol },
-                    ) { _, pair ->
-                        val (originalIndex, server) = pair
-                        val occurrence = occurrences.getOrElse(originalIndex) { 1 }
-                        ServerCard(
-                            server = server,
-                            title = server.uniqueDisplayName(occurrence, totals[server.country()] ?: 1),
-                            selected = originalIndex == state.selectedServer,
-                            ping = state.pings[server.name],
-                            unreachable = server.name in state.pingUnreachable,
-                            favorite = server.id in favorites,
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSelect(originalIndex)
-                            },
-                            onToggleFavorite = { onToggleFavorite(server.id) },
-                        )
                     }
                 }
             }

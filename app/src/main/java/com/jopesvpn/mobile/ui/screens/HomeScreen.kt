@@ -80,6 +80,8 @@ import com.jopesvpn.subscription.country
 import com.jopesvpn.subscription.protocolLabel
 import com.jopesvpn.subscription.roleBadge
 import com.jopesvpn.subscription.uniqueDisplayName
+import com.jopesvpn.subscription.bridgeTitle
+import com.jopesvpn.subscription.isBridge
 import com.jopesvpn.vpn.JopesVpnService
 import com.jopesvpn.vpn.VpnState
 import com.jopesvpn.vpn.VpnPhase
@@ -687,7 +689,7 @@ private fun CurrentServerCard(
         Spacer(Modifier.size(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = server.uniqueDisplayName(occurrence, total),
+                text = if (server.isBridge()) server.bridgeTitle() else server.uniqueDisplayName(occurrence, total),
                 style = MaterialTheme.typography.titleMedium,
                 color = palette.textPrimary,
                 maxLines = 1,

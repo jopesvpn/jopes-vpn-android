@@ -50,6 +50,8 @@ import com.jopesvpn.subscription.country
 import com.jopesvpn.subscription.protocolLabel
 import com.jopesvpn.subscription.roleBadge
 import com.jopesvpn.subscription.uniqueDisplayName
+import com.jopesvpn.subscription.bridgeTitle
+import com.jopesvpn.subscription.isBridge
 
 @Composable
 fun SpeedScreen(
@@ -253,7 +255,7 @@ fun SpeedScreen(
                     Spacer(Modifier.size(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            text = server.uniqueDisplayName(occurrences.getOrElse(index) { 1 }, totals[server.country()] ?: 1),
+                            text = if (server.isBridge()) server.bridgeTitle() else server.uniqueDisplayName(occurrences.getOrElse(index) { 1 }, totals[server.country()] ?: 1),
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = palette.textPrimary,
                             maxLines = 1,
@@ -314,7 +316,7 @@ private fun ServerRow(server: com.jopesvpn.subscription.ServerProfile, occurrenc
         Spacer(Modifier.size(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = server.uniqueDisplayName(occurrence, total),
+                text = if (server.isBridge()) server.bridgeTitle() else server.uniqueDisplayName(occurrence, total),
                 style = MaterialTheme.typography.titleMedium,
                 color = palette.textPrimary,
                 maxLines = 1,

@@ -34,9 +34,32 @@ fun ServerProfile.roleBadge(): String {
     }
 }
 
+fun ServerProfile.bridgeTitle(): String {
+    val names = mapOf("RU" to "Россия", "SE" to "Швеция", "DE" to "Германия", "NL" to "Нидерланды", "FI" to "Финляндия", "PL" to "Польша", "TR" to "Турция", "US" to "США", "GB" to "Великобритания", "FR" to "Франция")
+    val codes = countryCodes().map { names[it] ?: it }
+    return if (codes.size >= 2) "${codes[0]} → ${codes[1]}" else country()
+}
+
 fun ServerProfile.isBridge(): Boolean {
     val lower = name.lowercase()
     return lower.contains("мост") || lower.contains("bridge")
+}
+
+fun ServerProfile.countryCodes(): List<String> {
+    val codePoints = name.codePoints().toArray()
+    val codes = mutableListOf<String>()
+    var i = 0
+    while (i + 1 < codePoints.size) {
+        if (codePoints[i] in 0x1F1E6..0x1F1FF && codePoints[i + 1] in 0x1F1E6..0x1F1FF) {
+            val a = (codePoints[i] - 0x1F1E6 + 'A'.code).toChar()
+            val b = (codePoints[i + 1] - 0x1F1E6 + 'A'.code).toChar()
+            codes += "$a$b"
+            i += 2
+        } else {
+            i += 1
+        }
+    }
+    return codes.distinct()
 }
 
 fun ServerProfile.flagEmoji(): String {
