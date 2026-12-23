@@ -304,7 +304,7 @@ fun HomeScreen(
                 .navigationBarsPadding()
                 .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
                 .background(JopesColors.Surface)
-                .padding(top = 10.dp, bottom = 104.dp),
+                .padding(top = 10.dp, bottom = 112.dp),
         ) {
             Box(
                 modifier = Modifier
