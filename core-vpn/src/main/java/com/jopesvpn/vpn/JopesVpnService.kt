@@ -543,6 +543,8 @@ class JopesVpnService : VpnService() {
             context.startForegroundService(intent)
         }
 
+        fun isRunning(): Boolean = _state.value.active
+
         fun stop(context: Context) {
             android.util.Log.i("JopesVpnService", "companion stop called")
             _state.value = VpnState(active = false, serverName = null)

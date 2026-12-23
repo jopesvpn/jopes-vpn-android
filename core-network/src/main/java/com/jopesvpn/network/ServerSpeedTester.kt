@@ -60,6 +60,13 @@ class ServerSpeedTester(
         return ServerSpeedOutcome(error = classify(lastError))
     }
 
+    suspend fun measureThroughLocalProxy(
+        proxyPort: Int,
+        onProgress: suspend (SpeedProgress) -> Unit = {},
+    ): ServerSpeedOutcome = withContext(Dispatchers.IO) {
+        runTester(proxyPort, onProgress)
+    }
+
     private fun classify(error: Throwable?): String = when (error) {
         is SocketTimeoutException -> "Таймаут соединения"
         is UnknownHostException -> "Сервер не найден"
