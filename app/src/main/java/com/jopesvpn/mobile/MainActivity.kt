@@ -259,11 +259,8 @@ private fun JopesRoot(
                     context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
                 }
             },
-            onRequestMeasure = viewModel::requestMeasure,
-            onConfirmMeasure = { viewModel.confirmPendingMeasure(it) },
-            onDismissMeasure = viewModel::dismissPendingMeasure,
-            onRequestMeasureAll = viewModel::requestMeasureAll,
-            onConfirmMeasureAll = { viewModel.confirmMeasureAll(it) },
+            onRequestMeasure = { index -> viewModel.requestMeasure(index) { JopesVpnService.stop(context) } },
+            onRequestMeasureAll = { viewModel.requestMeasureAll { JopesVpnService.stop(context) } },
             onCancelMeasure = viewModel::cancelMeasure,
             onMeasurePings = viewModel::measurePings,
             onPickFastest = { viewModel.pickFastestServer() },

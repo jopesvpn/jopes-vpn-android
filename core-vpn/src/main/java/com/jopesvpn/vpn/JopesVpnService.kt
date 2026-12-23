@@ -58,6 +58,7 @@ data class VpnState(
     val splitPackages: Set<String> = emptySet(),
     val alwaysOn: Boolean = false,
     val lockdown: Boolean = false,
+    val socksPort: Int = 10808,
 )
 
 class JopesVpnService : VpnService() {
@@ -70,6 +71,8 @@ class JopesVpnService : VpnService() {
     private var previousSampleNanos = 0L
     private var connectedAt = 0L
     private var activeServerName = ""
+    @Volatile
+    private var socksPort = DEFAULT_SOCKS_PORT
     @Volatile
     private var stopping = false
     @Volatile
@@ -140,7 +143,18 @@ class JopesVpnService : VpnService() {
         )
         teardownNative()
         if (generation != currentGeneration) return@withLock
-        connect(request, currentGeneration)
+        var port = allocatePort()
+        socksPort = port
+        connect(request, currentGeneration, port)
+        if (_state.value.phase == VpnPhase.ERROR && !stopping && generation == currentGeneration) {
+            val retryPort = allocatePort()
+            if (retryPort != port) {
+                socksPort = retryPort
+                stopping = false
+                teardownNative()
+                connect(request, currentGeneration, retryPort)
+            }
+        }
     }
 
     private suspend fun stopSequence() = commandLock.withLock {
@@ -184,7 +198,17 @@ class JopesVpnService : VpnService() {
         }
     }
 
-    private suspend fun connect(request: StartRequest, currentGeneration: Int) {
+    private fun allocatePort(): Int {
+        repeat(20) {
+            val candidate = runCatching {
+                java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { it.localPort }
+            }.getOrNull()
+            if (candidate != null && candidate != SOCKS_PORT) return candidate
+        }
+        return SOCKS_PORT
+    }
+
+    private suspend fun connect(request: StartRequest, currentGeneration: Int, port: Int) {
         if (stopping || generation != currentGeneration) return
         try {
             runCatching { nativeStopThread?.join(4000) }
@@ -199,7 +223,7 @@ class JopesVpnService : VpnService() {
             val assets = XrayAssets.ensure(applicationContext)
             val config = XrayConfig.build(
                 outbound = outbound,
-                socksPort = SOCKS_PORT,
+                socksPort = port,
                 dns = dnsServers,
                 adBlock = request.adBlock,
                 lanBypass = request.lanBypass,
@@ -240,12 +264,14 @@ class JopesVpnService : VpnService() {
             tun = fd
 
             core.initEnv(assets.dir)
+            core.stop()
+            awaitPortFree(port, 1500L)
             core.start(config)
-            if (!awaitSocks(SOCKS_PORT, 6000L)) {
+            if (!awaitSocks(port, 6000L)) {
                 throw IllegalStateException("Xray core did not start")
             }
             val configFile = File(cacheDir, "hev-socks5-tunnel.yml")
-            configFile.writeText(HevConfig.build(SOCKS_PORT))
+            configFile.writeText(HevConfig.build(port))
             if (!HevTunnel.TProxyStartService(configFile.absolutePath, fd.fd)) {
                 throw IllegalStateException("hev-socks5-tunnel failed to start")
             }
@@ -270,6 +296,7 @@ class JopesVpnService : VpnService() {
                 splitPackages = request.splitPackages,
                 alwaysOn = flags.first,
                 lockdown = flags.second,
+                socksPort = port,
             )
             registerNetworkCallback()
             notifyNow()
@@ -281,7 +308,8 @@ class JopesVpnService : VpnService() {
                 core.stop()
                 return
             }
-            val message = error.message ?: error.javaClass.simpleName
+            val rawMessage = error.message ?: error.javaClass.simpleName
+            val message = if (rawMessage.contains("failed to listen", ignoreCase = true)) "Не удалось запустить VPN-ядро. Попробуйте ещё раз." else rawMessage
             runCatching { tun?.close() }
             tun = null
             runCatching { HevTunnel.TProxyStopService() }
@@ -343,12 +371,25 @@ class JopesVpnService : VpnService() {
                     generation = currentGeneration
                     teardownNative()
                     _state.value = _state.value.copy(phase = VpnPhase.RECONNECTING, error = reason)
-                    connect(request, currentGeneration)
+                    val port = allocatePort()
+                    socksPort = port
+                    connect(request, currentGeneration, port)
                     _state.value.phase == VpnPhase.CONNECTED
                 }
                 if (result) return@launch
                 attempt += 1
             }
+        }
+    }
+
+    private fun awaitPortFree(port: Int, timeoutMs: Long) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val busy = runCatching {
+                java.net.ServerSocket(port, 1, java.net.InetAddress.getByName("127.0.0.1")).use { true }
+            }.getOrDefault(false)
+            if (busy) return
+            runCatching { Thread.sleep(60L) }
         }
     }
 
@@ -589,6 +630,7 @@ class JopesVpnService : VpnService() {
         const val SPLIT_ONLY_SELECTED = "ONLY_SELECTED"
         const val SPLIT_EXCLUDE_SELECTED = "EXCLUDE_SELECTED"
         const val SOCKS_PORT = 10808
+        private const val DEFAULT_SOCKS_PORT = 10808
         private const val MTU = 1380
         private const val STATS_INTERVAL_MS = 1000L
         private const val CHANNEL_ID = "jopes_vpn"

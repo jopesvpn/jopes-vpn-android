@@ -192,10 +192,10 @@ class AppViewModel(
                 )
             }
             try {
-                val subscription = api.subscription()
+                val subscription = retryIo { api.subscription() }
                 val url = subscription.url
                     ?: throw SubscriptionException("В подписке нет ссылки на серверы.")
-                val response = api.fetchSubscription(url, deviceIdentity.remnawaveHeaders())
+                val response = retryIo { api.fetchSubscription(url, deviceIdentity.remnawaveHeaders()) }
                 val parsed = parser.parseDetailed(response.body)
                 val servers = parsed.profiles
                 val plans = runCatching { api.plans() }.getOrNull()
@@ -247,11 +247,29 @@ class AppViewModel(
                     it.copy(
                         loading = false,
                         refreshing = false,
-                        error = "Не удалось обновить подписку. Проверь соединение.",
+                        error = if (it.servers.isEmpty()) "Не удалось обновить подписку. Проверь соединение." else null,
                     )
                 }
             }
         }
+    }
+
+    private suspend fun <T> retryIo(block: suspend () -> T): T {
+        var last: Throwable? = null
+        repeat(3) { attempt ->
+            try {
+                return block()
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (error: ApiException) {
+                if (error.status in 400..499) throw error
+                last = error
+            } catch (error: Exception) {
+                last = error
+            }
+            if (attempt < 2) kotlinx.coroutines.delay(700L * (attempt + 1))
+        }
+        throw last ?: IllegalStateException("network")
     }
 
     fun selectServer(index: Int) {
@@ -466,52 +484,35 @@ class AppViewModel(
         _state.update { it.copy(preferences = settingsStore.preferences.value) }
     }
 
-    fun requestMeasure(serverIndex: Int) {
+    fun requestMeasure(serverIndex: Int, onDisconnect: () -> Unit = {}) {
         val servers = _state.value.servers
         if (_state.value.speed.running || servers.isEmpty()) return
         val index = serverIndex.coerceIn(0, servers.lastIndex)
-        val server = servers[index]
         val vpn = JopesVpnService.state.value
-        val needsDisconnect = vpn.active && vpn.serverName != server.name
-        if (needsDisconnect) {
-            _state.update { it.copy(speed = it.speed.copy(pendingConfirmIndex = index, pendingMeasureAll = false, error = null)) }
+        val needStop = vpn.active && vpn.serverName != servers[index].name
+        if (needStop) {
+            onDisconnect()
+            viewModelScope.launch {
+                kotlinx.coroutines.delay(900L)
+                startMeasure(index)
+            }
             return
         }
         startMeasure(index)
     }
 
-    fun confirmPendingMeasure(onDisconnect: () -> Unit = {}) {
-        val pending = _state.value.speed.pendingConfirmIndex ?: return
-        _state.update { it.copy(speed = it.speed.copy(pendingConfirmIndex = null)) }
-        onDisconnect()
-        viewModelScope.launch {
-            kotlinx.coroutines.delay(600L)
-            startMeasure(pending)
-        }
-    }
-
-    fun dismissPendingMeasure() {
-        _state.update { it.copy(speed = it.speed.copy(pendingConfirmIndex = null, pendingMeasureAll = false)) }
-    }
-
-    fun requestMeasureAll() {
+    fun requestMeasureAll(onDisconnect: () -> Unit = {}) {
         val current = _state.value
         if (current.speed.running || current.servers.isEmpty()) return
-        val vpn = JopesVpnService.state.value
-        if (vpn.active) {
-            _state.update { it.copy(speed = it.speed.copy(pendingMeasureAll = true)) }
+        if (JopesVpnService.state.value.active) {
+            onDisconnect()
+            viewModelScope.launch {
+                kotlinx.coroutines.delay(900L)
+                startMeasureAll()
+            }
             return
         }
         startMeasureAll()
-    }
-
-    fun confirmMeasureAll(onDisconnect: () -> Unit = {}) {
-        _state.update { it.copy(speed = it.speed.copy(pendingMeasureAll = false)) }
-        onDisconnect()
-        viewModelScope.launch {
-            kotlinx.coroutines.delay(600L)
-            startMeasureAll()
-        }
     }
 
     fun cancelMeasure() {
@@ -587,7 +588,7 @@ class AppViewModel(
             val downloadSeconds = if (accurate) 5.0 else 2.5
             val uploadSeconds = if (accurate) 4.0 else 2.0
             val vpn = JopesVpnService.state.value
-            val activePort = if (vpn.active && vpn.serverName == server.name) JopesVpnService.SOCKS_PORT else null
+            val activePort = if (vpn.active && vpn.serverName == server.name) vpn.socksPort else null
             val outcome = speedTester.measure(
                 outboundJson = json,
                 activeProxyPort = activePort,
