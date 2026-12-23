@@ -48,7 +48,7 @@ data class AppPreferences(
     val autoRefresh: Boolean = true,
     val refreshIntervalHours: Int = 6,
     val lastSubscriptionUpdatedAt: Long = 0L,
-    val theme: ThemeMode = ThemeMode.DARK,
+    val theme: ThemeMode = ThemeMode.SYSTEM,
     val language: AppLanguage = AppLanguage.SYSTEM,
     val adBlock: Boolean = false,
     val lanBypass: Boolean = true,
@@ -189,7 +189,7 @@ class AppSettingsStore(context: Context) {
         lastSubscriptionUpdatedAt = prefs.getLong(KEY_LAST_SUB_UPDATE, 0L),
         theme = prefs.getString(KEY_THEME, null)
             ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
-            ?: ThemeMode.DARK,
+            ?: ThemeMode.SYSTEM,
         language = prefs.getString(KEY_LANGUAGE, null)
             ?.let { runCatching { AppLanguage.valueOf(it) }.getOrNull() }
             ?: AppLanguage.SYSTEM,

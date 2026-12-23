@@ -8,6 +8,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
@@ -178,8 +180,8 @@ fun AppShell(
                 AnimatedContent(
                     targetState = tab,
                     transitionSpec = {
-                        (fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.98f))
-                            .togetherWith(fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.99f))
+                        (fadeIn(tween(220)) + slideInHorizontally(tween(260), initialOffsetX = { it / 10 }))
+                            .togetherWith(fadeOut(tween(160)) + slideOutHorizontally(tween(200), targetOffsetX = { -it / 14 }))
                     },
                     label = "tab",
                 ) { current ->

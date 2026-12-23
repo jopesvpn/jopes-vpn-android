@@ -1,6 +1,13 @@
 package com.jopesvpn.mobile.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
@@ -107,7 +114,7 @@ fun BottomNav(
                 val tabWidth = maxWidth / tabs.size
                 val indicatorOffset by animateDpAsState(
                     targetValue = tabWidth * selectedIndex,
-                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 260f),
                     label = "navPill",
                 )
                 Box(
@@ -157,11 +164,6 @@ private fun NavItem(tab: AppTab, selected: Boolean, onClick: () -> Unit, modifie
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = {
-                    scope.launch {
-                        bounce.animateTo(0.9f, tween(70))
-                        bounce.animateTo(1.05f, spring(dampingRatio = 0.55f, stiffness = 420f))
-                        bounce.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = 420f))
-                    }
                     onClick()
                 },
             )
@@ -169,6 +171,14 @@ private fun NavItem(tab: AppTab, selected: Boolean, onClick: () -> Unit, modifie
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
+        androidx.compose.animation.AnimatedContent(
+            targetState = selected,
+            transitionSpec = {
+                (androidx.compose.animation.fadeIn(tween(180)) + androidx.compose.animation.slideInHorizontally(tween(200), initialOffsetX = { -it / 2 }))
+                    .togetherWith(androidx.compose.animation.fadeOut(tween(120)))
+            },
+            label = "navContent",
+        ) { active ->
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
@@ -186,7 +196,7 @@ private fun NavItem(tab: AppTab, selected: Boolean, onClick: () -> Unit, modifie
                     },
             )
             androidx.compose.animation.AnimatedVisibility(
-                visible = selected,
+                visible = active,
                 enter = androidx.compose.animation.fadeIn(tween(180)) + androidx.compose.animation.slideInHorizontally(tween(180), initialOffsetX = { -it / 3 }),
                 exit = androidx.compose.animation.fadeOut(tween(120)) + androidx.compose.animation.slideOutHorizontally(tween(120), targetOffsetX = { -it / 3 }),
             ) {
@@ -203,6 +213,7 @@ private fun NavItem(tab: AppTab, selected: Boolean, onClick: () -> Unit, modifie
                     )
                 }
             }
+        }
         }
     }
 }

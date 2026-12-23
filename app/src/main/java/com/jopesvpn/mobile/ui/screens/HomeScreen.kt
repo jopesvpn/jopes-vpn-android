@@ -123,9 +123,9 @@ fun HomeScreen(
     val activeSamples = activeServer?.let { state.pingSamples[it.name].orEmpty() }.orEmpty()
     val activeUnreachable = activeServer != null && activeServer.name in state.pingUnreachable
     val splitModeLabel = when (state.preferences.splitMode.name) {
-        "ONLY_SELECTED" -> "Только: ${state.preferences.splitPackages.size}"
-        "EXCLUDE_SELECTED" -> "Исключено: ${state.preferences.splitPackages.size}"
-        else -> "Все"
+        "ONLY_SELECTED" -> "Только ${state.preferences.splitPackages.size}"
+        "EXCLUDE_SELECTED" -> "Кроме ${state.preferences.splitPackages.size}"
+        else -> "Все приложения"
     }
     val reconnectNeeded = isConnected && (
         vpnState.splitMode != state.preferences.splitMode.name ||
@@ -329,8 +329,8 @@ fun HomeScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = if (state.preferences.showIp) {
-                                    outboundIp?.let { "IP: •••.•••.•••.•••" } ?: "IP: •••.•••.•••.•••"
+                                text = if (state.preferences.showIp && outboundIp != null) {
+                                    "IP: ${maskIp(outboundIp!!)}"
                                 } else {
                                     "IP: •••.•••.•••.•••"
                                 },
@@ -377,7 +377,7 @@ fun HomeScreen(
                     )
                     ReadinessCell(
                         icon = Icons.Rounded.CallSplit,
-                        title = "Туннель",
+                        title = "VPN",
                         subtitle = if (state.preferences.lanBypass) "LAN обход" else "Весь трафик",
                         ok = true,
                         modifier = Modifier.weight(1f).clickable(onClick = onOpenSplitTunnel),
@@ -420,8 +420,8 @@ fun HomeScreen(
                 text = when (phase) {
                     VpnPhase.CONNECTED -> "Отключить"
                     VpnPhase.CONNECTING, VpnPhase.RECONNECTING -> "Подключение…"
-                    VpnPhase.ERROR -> "Повторить"
-                    else -> "Подключить"
+                    VpnPhase.ERROR -> "Повторить подключение"
+                    else -> "Подключить VPN"
                 },
                 style = MaterialTheme.typography.labelLarge,
                 color = palette.textSecondary,
@@ -436,7 +436,7 @@ fun HomeScreen(
         ) {
             QuickAction(
                 icon = { Icon(Icons.Rounded.CallSplit, null, tint = palette.brand, modifier = Modifier.size(18.dp)) },
-                label = "Туннель · $splitModeLabel",
+                label = "Приложения · $splitModeLabel",
                 onClick = onOpenSplitTunnel,
                 modifier = Modifier.weight(1f),
             )
