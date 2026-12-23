@@ -15,16 +15,18 @@ class BootReceiver : BroadcastReceiver() {
         if (!prefs.autoConnectOnBoot) return
         val saved = ConnectionStore(context).load() ?: return
         if (VpnService.prepare(context) != null) return
-        JopesVpnService.start(
+        runCatching {
+            JopesVpnService.start(
             context,
             saved.outbound,
             saved.serverName,
             saved.dns,
             saved.splitMode,
             saved.splitPackages,
-            adBlock = prefs.adBlock,
-            lanBypass = prefs.lanBypass,
-            ipv6Protection = prefs.ipv6Protection,
-        )
+                adBlock = prefs.adBlock,
+                lanBypass = prefs.lanBypass,
+                ipv6Protection = prefs.ipv6Protection,
+            )
+        }
     }
 }

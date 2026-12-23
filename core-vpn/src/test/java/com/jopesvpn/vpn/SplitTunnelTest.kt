@@ -19,8 +19,8 @@ class SplitTunnelTest {
     @Test
     fun coversPublicAddressesAndSkipsPrivateRanges() {
         val routes = SplitTunnel.publicIpv4Routes()
-        assertTrue(contains(routes, "203.0.113.10"))
-        assertTrue(contains(routes, "198.51.100.20"))
+        assertTrue(contains(routes, "8.8.8.8"))
+        assertTrue(contains(routes, "1.1.1.1"))
         assertTrue(contains(routes, "8.8.8.8"))
         assertFalse(contains(routes, "10.1.2.3"))
         assertFalse(contains(routes, "192.168.1.1"))

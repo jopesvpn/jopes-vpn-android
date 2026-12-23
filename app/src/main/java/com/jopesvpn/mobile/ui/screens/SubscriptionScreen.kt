@@ -120,6 +120,16 @@ fun SubscriptionScreen(
                 TrafficCard(sub)
                 Spacer(Modifier.height(12.dp))
             }
+            val deviceLimit = sub.deviceLimit
+            if (deviceLimit != null && deviceLimit > 0) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "Лимит устройств: $deviceLimit",
+                    style = TabularNumbers.merge(MaterialTheme.typography.labelMedium),
+                    color = palette.textSecondary,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
             val plans = state.plans.filter { it.code in sub.purchasablePlans }
             if (plans.isNotEmpty()) {
                 PrimaryButton(
@@ -202,22 +212,29 @@ fun SubscriptionScreen(
                     color = palette.textTertiary,
                 )
             }
-            Spacer(Modifier.height(14.dp))
-            Text(
-                text = "Нужна помощь с оплатой или подключением?",
-                style = MaterialTheme.typography.bodySmall,
-                color = palette.textSecondary,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "Открыть бота поддержки",
-                style = MaterialTheme.typography.labelMedium,
-                color = palette.brand,
+            Spacer(Modifier.height(16.dp))
+            Column(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onOpenSupport)
-                    .padding(vertical = 6.dp),
-            )
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(palette.surface1)
+                    .border(1.dp, palette.border, RoundedCornerShape(16.dp))
+                    .padding(16.dp),
+            ) {
+                Text(
+                    text = "Помощь и продление",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = palette.textPrimary,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "QR-код и ключ подписки подходят для подключения на других устройствах. Продление и смена тарифа — в боте поддержки.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary,
+                )
+                Spacer(Modifier.height(12.dp))
+                PrimaryButton(text = "Открыть бота поддержки", onClick = onOpenSupport)
+            }
         }
 
         val error = state.error
@@ -225,7 +242,7 @@ fun SubscriptionScreen(
             Spacer(Modifier.height(10.dp))
             Text(text = error, style = MaterialTheme.typography.bodySmall, color = palette.danger)
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(124.dp))
     }
 
     if (showQr && sub != null) {
@@ -550,7 +567,7 @@ private fun PrimaryButton(text: String, onClick: () -> Unit) {
             .fillMaxWidth()
             .height(48.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(palette.brand)
+            .background(palette.brandPressed)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

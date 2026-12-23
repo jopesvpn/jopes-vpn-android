@@ -17,6 +17,10 @@ class ConnectionStore(context: Context) {
     private val appContext = context.applicationContext
     private val prefs: SharedPreferences = createPrefs()
 
+    init {
+        runCatching { appContext.deleteSharedPreferences(LEGACY_PREFS) }
+    }
+
     private fun createPrefs(): SharedPreferences {
         val masterKey = MasterKey.Builder(appContext)
             .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
@@ -54,10 +58,12 @@ class ConnectionStore(context: Context) {
 
     fun clear() {
         prefs.edit().clear().apply()
+        runCatching { appContext.deleteSharedPreferences(LEGACY_PREFS) }
     }
 
     private companion object {
         const val PREFS_NAME = "jopes_connection_secure"
+        const val LEGACY_PREFS = "jopes_connection"
         const val KEY_OUTBOUND = "outbound"
         const val KEY_NAME = "name"
         const val KEY_DNS = "dns"

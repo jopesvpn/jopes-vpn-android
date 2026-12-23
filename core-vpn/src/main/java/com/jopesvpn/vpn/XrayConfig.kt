@@ -19,6 +19,8 @@ object XrayConfig {
         dns: List<String> = listOf("1.1.1.1", "1.0.0.1"),
         adBlock: Boolean = false,
         lanBypass: Boolean = true,
+        geoReady: Boolean = false,
+        ipv6Blocked: Boolean = false,
     ): String {
         val stream = (outbound["streamSettings"] as? JsonObject) ?: JsonObject(emptyMap())
         val tunedStream = JsonObject(
@@ -37,22 +39,13 @@ object XrayConfig {
         val config = buildJsonObject {
             put("log", buildJsonObject { put("loglevel", "error") })
             putJsonObject("dns") {
-                put("queryStrategy", "UseIP")
+                put("queryStrategy", if (ipv6Blocked) "UseIPv4" else "UseIP")
                 putJsonArray("servers") { dns.forEach { add(JsonPrimitive(it)) } }
-            }
-            putJsonObject("sniffing") {
-                put("enabled", true)
-                put("destOverride", buildJsonArray {
-                    add(JsonPrimitive("http"))
-                    add(JsonPrimitive("tls"))
-                    add(JsonPrimitive("quic"))
-                })
-                put("routeOnly", true)
             }
             putJsonObject("routing") {
                 put("domainStrategy", "IPIfNonMatch")
                 putJsonArray("rules") {
-                    if (adBlock) {
+                    if (adBlock && geoReady) {
                         add(buildJsonObject {
                             put("type", "field")
                             putJsonArray("domain") { add(JsonPrimitive("geosite:category-ads-all")) }
@@ -63,7 +56,7 @@ object XrayConfig {
                         add(buildJsonObject {
                             put("type", "field")
                             putJsonArray("ip") {
-                                add(JsonPrimitive("geoip:private"))
+                                if (geoReady) add(JsonPrimitive("geoip:private"))
                                 add(JsonPrimitive("127.0.0.0/8"))
                                 add(JsonPrimitive("10.0.0.0/8"))
                                 add(JsonPrimitive("172.16.0.0/12"))

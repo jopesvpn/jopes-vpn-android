@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Jopes VPN</string>
+    <string name="app_name_notes">Notes</string>
+    <string name="app_name_calculator">Calculator</string>
+    <string name="login_title">Sign in to Jopes VPN</string>
+    <string name="login_hint">Key from the bot message</string>
+    <string name="login_action">Sign in</string>
+    <string name="login_error">The key is incomplete or expired. Get a new one in the bot.</string>
+    <string name="home_title">Jopes VPN</string>
+    <string name="home_connect">Connect</string>
+    <string name="home_disconnect">Disconnect</string>
+    <string name="home_status_disconnected">Not connected</string>
+</resources>

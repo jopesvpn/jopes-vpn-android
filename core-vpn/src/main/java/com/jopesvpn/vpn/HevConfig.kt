@@ -11,7 +11,7 @@ object HevConfig {
         tunnel:
           mtu: 1420
           ipv4: 198.18.0.1
-          ipv6: 'fc00::1'
+          ipv6: 'fdfe:dcba:9876::1'
           icmp: 'off'
         socks5:
           port: $socksPort

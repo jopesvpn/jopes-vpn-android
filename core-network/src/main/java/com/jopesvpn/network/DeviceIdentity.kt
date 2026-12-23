@@ -25,8 +25,16 @@ class DeviceIdentity(context: Context) {
         )
     }
 
-    val hwid: String = prefs.getString(KEY_HWID, null) ?: createHwid().also {
+    val hwid: String = prefs.getString(KEY_HWID, null) ?: migrateLegacy() ?: createHwid().also {
         prefs.edit().putString(KEY_HWID, it).apply()
+    }
+
+    private fun migrateLegacy(): String? {
+        val legacy = appContext.getSharedPreferences(LEGACY_PREFS, android.content.Context.MODE_PRIVATE)
+        val old = legacy.getString(KEY_HWID, null)?.takeIf { it.isNotBlank() } ?: return null
+        prefs.edit().putString(KEY_HWID, old).apply()
+        legacy.edit().remove(KEY_HWID).apply()
+        return old
     }
 
     fun remnawaveHeaders(): Map<String, String> = mapOf(
@@ -57,6 +65,7 @@ class DeviceIdentity(context: Context) {
 
     private companion object {
         const val PREFS_NAME = "jopes_device_secure"
+        const val LEGACY_PREFS = "jopes_device"
         const val KEY_HWID = "hwid"
         const val LEGACY_EMULATOR_ID = "9774d56d682e549c"
     }

@@ -24,8 +24,8 @@ android {
         minSdk = 26
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 20001
-        versionName = "0.2.0-beta.1"
+        versionCode = 20002
+        versionName = "0.2.0-beta.2"
 
         val apiBase = System.getenv("JOPES_API_BASE") ?: "https://arzhelper.tech/"
         buildConfigField("String", "API_BASE_URL", "\"$apiBase\"")

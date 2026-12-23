@@ -22,6 +22,8 @@ class ServerSpeedTester(
         activeProxyPort: Int? = null,
         adBlock: Boolean = false,
         lanBypass: Boolean = true,
+        geoReady: Boolean = false,
+        ipv6Blocked: Boolean = false,
         downloadSeconds: Double = SpeedTester.DEFAULT_DOWNLOAD_SECONDS,
         uploadSeconds: Double = SpeedTester.DEFAULT_UPLOAD_SECONDS,
         onProgress: suspend (SpeedProgress) -> Unit = {},
@@ -30,7 +32,7 @@ class ServerSpeedTester(
             return@withContext runTester(activeProxyPort, onProgress, downloadSeconds, uploadSeconds)
         }
         val port = portProvider()
-        val outcome = XrayRunner.withCore(assetPath, outboundJson, port, adBlock = adBlock, lanBypass = lanBypass) {
+        val outcome = XrayRunner.withCore(assetPath, outboundJson, port, adBlock = adBlock, lanBypass = lanBypass, geoReady = geoReady, ipv6Blocked = ipv6Blocked) {
             try {
                 Result.success(SpeedTester(proxyPort = port, downloadSeconds = downloadSeconds, uploadSeconds = uploadSeconds).measure(onProgress))
             } catch (cancel: CancellationException) {

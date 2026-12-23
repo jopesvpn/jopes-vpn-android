@@ -51,7 +51,7 @@ private val DarkPalette = JopesPalette(
     textTertiary = Color(0xFF6B7280),
     brand = Color(0xFFFF6B1A),
     brandPressed = Color(0xFFE0560A),
-    brandInk = Color(0xFF0B0D12),
+    brandInk = Color(0xFFFFFFFF),
     brandTint = Color(0x24FF6B1A),
     brandBorder = Color(0x73FF6B1A),
     good = Color(0xFF10B981),
@@ -120,11 +120,11 @@ object JopesColors {
     val ErrorTint: Color @Composable get() = palette.dangerTint
     val Scrim: Color @Composable get() = palette.scrim
     val ButtonGradient: Brush
-        @Composable get() = Brush.linearGradient(listOf(palette.brand, palette.brand))
+        @Composable get() = Brush.linearGradient(listOf(palette.brandPressed, palette.brandPressed))
     val AccentGradient: Brush
         @Composable get() = Brush.linearGradient(listOf(palette.brand, palette.brand))
     val AccentDeepGradient: Brush
-        @Composable get() = Brush.linearGradient(listOf(palette.brand, palette.brandPressed))
+        @Composable get() = Brush.linearGradient(listOf(palette.brandPressed, palette.brandPressed))
 }
 
 private val JopesTypography = Typography(

@@ -107,7 +107,7 @@ fun sanitizeError(message: String): String {
         lower.contains("refused") || lower.contains("unreachable") || lower.contains("недоступ") -> "Сервер недоступен."
         lower.contains("permission") || lower.contains("denied") -> "Нет разрешения на VPN."
         lower.contains("выберите хотя бы одно") -> "Выберите хотя бы одно приложение для раздельного туннеля."
-        lower.contains("did not start") || lower.contains("failed to start") -> "Не удалось запустить VPN-ядро. Попробуйте другой сервер."
+        lower.contains("did not start") || lower.contains("failed to start") || lower.contains("config error") || lower.contains("infra/conf") || lower.contains("parse json") || lower.contains("failed to parse") -> "Не удалось запустить VPN-ядро. Попробуйте другой сервер."
         else -> com.jopesvpn.network.ServerSpeedTester.maskSensitive(message) ?: "Ошибка подключения."
     }
 }

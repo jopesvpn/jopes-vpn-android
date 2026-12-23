@@ -194,12 +194,15 @@ class JopesVpnService : VpnService() {
             val outbound = Json.parseToJsonElement(request.outbound) as JsonObject
             val dnsServers = request.dns.split(',').map(String::trim).filter(String::isNotBlank)
                 .ifEmpty { DEFAULT_DNS }
+            val assets = XrayAssets.ensure(applicationContext)
             val config = XrayConfig.build(
                 outbound = outbound,
                 socksPort = SOCKS_PORT,
                 dns = dnsServers,
                 adBlock = request.adBlock,
                 lanBypass = request.lanBypass,
+                geoReady = assets.geoReady,
+                ipv6Blocked = request.ipv6Protection,
             )
 
             val builder = Builder()
@@ -234,7 +237,7 @@ class JopesVpnService : VpnService() {
             }
             tun = fd
 
-            core.initEnv(applicationInfo.nativeLibraryDir)
+            core.initEnv(assets.dir)
             core.start(config)
             if (!awaitSocks(SOCKS_PORT, 6000L)) {
                 throw IllegalStateException("Xray core did not start")

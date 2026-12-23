@@ -177,7 +177,7 @@ fun SettingsScreen(
             SettingRow(
                 title = "Работа в фоне (Батарея)",
                 subtitle = if (batteryIgnored) "Без ограничений" else "Ограничения включены · нажмите для настройки",
-                subtitleColor = if (batteryIgnored) palette.good else palette.textSecondary,
+                subtitleColor = if (batteryIgnored) palette.good else palette.warning,
                 trailing = { RowIcon(Icons.AutoMirrored.Rounded.KeyboardArrowRight) },
                 onClick = { openBatterySettings(context) },
             )
@@ -261,13 +261,6 @@ fun SettingsScreen(
             )
             Divider()
             SettingRow(
-                title = "Иконка приложения",
-                subtitle = iconLabel(prefs.appIcon),
-                trailing = { RowIcon(Icons.AutoMirrored.Rounded.KeyboardArrowRight) },
-                onClick = { iconDialog = true },
-            )
-            Divider()
-            SettingRow(
                 title = "Язык",
                 subtitle = languageLabel(prefs.language),
                 trailing = { RowIcon(Icons.AutoMirrored.Rounded.KeyboardArrowRight) },
@@ -292,7 +285,7 @@ fun SettingsScreen(
         SettingsGroup {
             SettingRow(
                 title = "Проверить обновления",
-                subtitle = updateSubtitle(state),
+                subtitle = updateStatusLabel(state),
                 trailing = {
                     Text(
                         text = "v${BuildConfig.VERSION_NAME}",
@@ -355,7 +348,7 @@ fun SettingsScreen(
                 onClick = { logoutDialog = true },
             )
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(124.dp))
     }
 
     if (logoutDialog) {
@@ -508,13 +501,17 @@ private fun buildDiagnostics(state: AppUiState, vpnState: VpnState, batteryIgnor
 }
 
 @Composable
-private fun switchColors() = SwitchDefaults.colors(
-    checkedThumbColor = JopesColors.palette.brandInk,
-    checkedTrackColor = JopesColors.palette.brand,
-    uncheckedThumbColor = JopesColors.palette.textSecondary,
-    uncheckedTrackColor = JopesColors.palette.surface2,
-    uncheckedBorderColor = JopesColors.palette.border,
-)
+private fun switchColors(): androidx.compose.material3.SwitchColors {
+    val palette = JopesColors.palette
+    return SwitchDefaults.colors(
+        checkedThumbColor = androidx.compose.ui.graphics.Color.White,
+        checkedTrackColor = palette.brand,
+        checkedBorderColor = palette.brand,
+        uncheckedThumbColor = palette.textSecondary,
+        uncheckedTrackColor = palette.surface2,
+        uncheckedBorderColor = palette.border,
+    )
+}
 
 @Composable
 private fun RowIcon(icon: androidx.compose.ui.graphics.vector.ImageVector) {
@@ -540,13 +537,16 @@ private fun AccountCard(state: AppUiState, glass: com.jopesvpn.mobile.ui.theme.G
                 modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
-                    .background(palette.brand),
+                    .background(palette.brandTint),
                 contentAlignment = Alignment.Center,
             ) {
+                val initial = state.username?.takeIf { it.isNotBlank() }?.take(1)?.uppercase()
+                    ?: state.telegramId?.let { "T" }
+                    ?: "J"
                 Text(
-                    text = label.take(1).uppercase(),
+                    text = initial,
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = palette.brandInk,
+                    color = palette.brand,
                 )
             }
             Spacer(Modifier.size(12.dp))
@@ -624,15 +624,15 @@ private fun languageLabel(language: AppLanguage): String = when (language) {
     AppLanguage.EN -> "English"
 }
 
-private fun updateSubtitle(state: AppUiState): String {
+private fun updateStatusLabel(state: AppUiState): String {
     state.updateError?.let { return it }
     if (state.updateChecking) return "Проверяем…"
-    val update = state.update ?: return "Версия ${BuildConfig.VERSION_NAME}"
+    val update = state.update ?: return "Актуальная версия"
     val code = BuildConfig.VERSION_CODE
     return when {
-        update.versionCode > code -> "Доступна версия ${update.versionName}"
+        update.versionCode > code -> "Доступно обновление ${update.versionName}"
         update.minVersionCode > code -> "Требуется обновление до ${update.versionName}"
-        else -> "Версия ${BuildConfig.VERSION_NAME}"
+        else -> "Актуальная версия"
     }
 }
 

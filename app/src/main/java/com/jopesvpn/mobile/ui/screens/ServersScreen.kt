@@ -46,7 +46,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -135,6 +140,15 @@ fun ServersScreen(
         modifier = modifier
             .fillMaxSize()
             .background(palette.background)
+            .drawBehind {
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(palette.brand.copy(alpha = 0.12f), palette.background.copy(alpha = 0f)),
+                        center = Offset(size.width / 2f, size.height * 0.15f),
+                        radius = size.width,
+                    )
+                )
+            }
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 16.dp),
@@ -155,18 +169,18 @@ fun ServersScreen(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(palette.surface1)
+                        .background(palette.surface1.copy(alpha = 0.72f))
                         .clickable(onClick = onOpenSpeed),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.Speed, contentDescription = "Тест скорости", tint = palette.brand, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Rounded.Speed, contentDescription = "Тест скорости", tint = palette.textPrimary, modifier = Modifier.size(20.dp))
                 }
                 Spacer(Modifier.size(8.dp))
                 Box(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(palette.surface1)
+                        .background(palette.surface1.copy(alpha = 0.72f))
                         .clickable(enabled = !state.pingRefreshing, onClick = onRefreshPings),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -181,7 +195,7 @@ fun ServersScreen(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(palette.surface1)
+                        .background(palette.surface1.copy(alpha = 0.72f))
                         .clickable(onClick = onRefresh),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -192,13 +206,26 @@ fun ServersScreen(
         Spacer(Modifier.height(12.dp))
         SearchField(value = query, onValueChange = { query = it })
         Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            filters.forEach { item ->
-                FilterChip(label = item, selected = filter == item, onClick = { filter = item })
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                filters.forEach { item ->
+                    FilterChip(label = item, selected = filter == item, onClick = { filter = item })
+                }
             }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(28.dp)
+                    .height(36.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(palette.background.copy(alpha = 0f), palette.background)
+                        )
+                    )
+            )
         }
         Spacer(Modifier.height(10.dp))
 
@@ -208,7 +235,7 @@ fun ServersScreen(
             state.servers.isEmpty() -> EmptyState(text = error ?: "Серверов пока нет", onRetry = onRefresh)
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 24.dp),
+                contentPadding = PaddingValues(bottom = 104.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item(key = "auto") {
@@ -435,7 +462,7 @@ private fun CountryHeader(
             modifier = Modifier.weight(1f),
         )
         Text(
-            text = "${servers.size}",
+            text = "${servers.size} нод",
             style = TabularNumbers.merge(MaterialTheme.typography.labelSmall),
             color = palette.textTertiary,
         )
@@ -448,11 +475,18 @@ private fun CountryHeader(
             color = color,
         )
         Spacer(Modifier.size(4.dp))
+        val rotation by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (expanded) 90f else 0f,
+            animationSpec = androidx.compose.animation.core.tween(200),
+            label = "chevron",
+        )
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
             contentDescription = null,
             tint = palette.textTertiary,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(18.dp).then(Modifier.graphicsLayer {
+                rotationZ = rotation
+            }),
         )
     }
 }
@@ -525,7 +559,7 @@ private fun ServerCard(
                 )
             }
             if (selected) {
-                Text(text = "✓ Выбран", style = MaterialTheme.typography.labelSmall, color = palette.brand)
+                Text(text = "Активный узел", style = MaterialTheme.typography.labelSmall, color = palette.good)
             }
         }
     }

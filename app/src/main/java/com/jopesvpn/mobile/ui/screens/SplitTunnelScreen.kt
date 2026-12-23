@@ -125,10 +125,12 @@ private object AppListCache {
 }
 
 private val presets: Map<String, Set<String>> = mapOf(
-    "Банки" to setOf("ru.sberbankmobile", "ru.tinkoff.invest", "com.idamob.tinkoff.android", "ru.vtb24.mobilebanking.android", "com.alfabank.mobile.android", "ru.raiffeisennews", "com.psbank", "ru.otkritie", "ru.gazprombank.android.mobilebank"),
+    "Банки" to setOf("ru.sberbankmobile", "ru.tinkoff.invest", "com.idamob.tinkoff.android", "ru.vtb24.mobilebanking.android", "com.alfabank.mobile.android", "ru.raiffeisennews", "com.psbank", "ru.otkritie", "ru.gazprombank.android.mobilebank", "uz.kapitalbank.mobile", "uz.hamkorbank.app", "uz.asakabank.mobile"),
     "Мессенджеры" to setOf("org.telegram.messenger", "org.telegram.messenger.web", "com.whatsapp", "com.whatsapp.w4b", "com.viber.voip", "ru.ok.android", "com.vkontakte.android", "com.discord", "com.instagram.android"),
     "Госсервисы" to setOf("ru.gosuslugi", "ru.gosuslugi2", "ru.nalog.lk", "ru.mvd", "ru.mos", "ru.gov.mos", "com.mosgor.transport"),
     "Браузеры" to setOf("com.android.chrome", "org.mozilla.firefox", "com.yandex.browser", "ru.yandex.searchplugin", "com.opera.browser", "com.brave.browser"),
+    "Образование" to setOf("uz.kundalik.mobile", "com.vk.im", "ru.mos.edu.mesh", "com.school.mosreg", "ru.dnevnik.app"),
+    "Такси и доставка" to setOf("ru.yandex.taxi", "ru.foodfox.client", "com.deliveryclub.mobile", "uz.yandex.go", "com.ubercab"),
 )
 
 @Composable
@@ -156,7 +158,8 @@ fun SplitTunnelScreen(
     }
 
     val allApps = apps.orEmpty()
-    val selected = prefs.splitPackages
+    val ownPackage = context.packageName
+    val selected = prefs.splitPackages - ownPackage
     val visibleSelected = remember(allApps, query, showSystem, selected) {
         val needle = query.trim().lowercase()
         allApps.filter { app ->
@@ -249,8 +252,9 @@ fun SplitTunnelScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     presetMatches.forEach { (name, packages) ->
-                        PresetChip(name) {
-                            onSetPackages(selected + packages)
+                        val active = packages.all { it in selected }
+                        PresetChip("$name (${packages.size})", active) {
+                            onSetPackages(if (active) selected - packages.toSet() else selected + packages)
                         }
                     }
                 }
@@ -317,19 +321,20 @@ fun SplitTunnelScreen(
 }
 
 @Composable
-private fun PresetChip(label: String, onClick: () -> Unit) {
+private fun PresetChip(label: String, active: Boolean, onClick: () -> Unit) {
     val palette = JopesColors.palette
+    val shape = RoundedCornerShape(999.dp)
     Box(
         modifier = Modifier
             .height(32.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .background(palette.surface1)
-            .border(1.dp, palette.border, RoundedCornerShape(999.dp))
+            .clip(shape)
+            .background(if (active) palette.brandTint else palette.surface1)
+            .border(1.dp, if (active) palette.brandBorder else palette.border, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = palette.textPrimary, maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = if (active) palette.brand else palette.textPrimary, maxLines = 1)
     }
 }
 
@@ -373,7 +378,7 @@ private fun ModeSelector(mode: SplitTunnelMode, onSelect: (SplitTunnelMode) -> U
         }
         Spacer(Modifier.height(6.dp))
         val hint = items.first { it.first == mode }.third
-        Text(hint, style = MaterialTheme.typography.bodySmall, color = palette.textTertiary, modifier = Modifier.padding(horizontal = 4.dp))
+        Text(hint, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary, modifier = Modifier.padding(horizontal = 4.dp))
     }
 }
 
@@ -541,8 +546,8 @@ private fun AppRow(app: InstalledApp, selected: Boolean, showPackage: Boolean, o
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (selected) palette.brandTint else palette.surface1)
-            .border(if (selected) 1.5.dp else 1.dp, if (selected) palette.brand else palette.border, shape)
+            .background(if (selected) palette.brandTint.copy(alpha = 0.35f) else palette.surface1)
+            .border(1.dp, if (selected) palette.brandBorder else palette.border, shape)
             .clickable(onClick = onToggle)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

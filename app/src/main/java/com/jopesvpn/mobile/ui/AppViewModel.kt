@@ -446,18 +446,22 @@ class AppViewModel(
         val index = serverIndex.coerceIn(0, servers.lastIndex)
         val server = servers[index]
         val vpn = JopesVpnService.state.value
-        val needsDisconnect = vpn.active && vpn.serverName != null && vpn.serverName != server.name
+        val needsDisconnect = vpn.active && vpn.serverName != server.name
         if (needsDisconnect) {
-            _state.update { it.copy(speed = it.speed.copy(pendingConfirmIndex = index, error = null)) }
+            _state.update { it.copy(speed = it.speed.copy(pendingConfirmIndex = index, pendingMeasureAll = false, error = null)) }
             return
         }
         startMeasure(index)
     }
 
-    fun confirmPendingMeasure() {
+    fun confirmPendingMeasure(onDisconnect: () -> Unit = {}) {
         val pending = _state.value.speed.pendingConfirmIndex ?: return
         _state.update { it.copy(speed = it.speed.copy(pendingConfirmIndex = null)) }
-        startMeasure(pending)
+        onDisconnect()
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(600L)
+            startMeasure(pending)
+        }
     }
 
     fun dismissPendingMeasure() {
@@ -475,9 +479,13 @@ class AppViewModel(
         startMeasureAll()
     }
 
-    fun confirmMeasureAll() {
+    fun confirmMeasureAll(onDisconnect: () -> Unit = {}) {
         _state.update { it.copy(speed = it.speed.copy(pendingMeasureAll = false)) }
-        startMeasureAll()
+        onDisconnect()
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(600L)
+            startMeasureAll()
+        }
     }
 
     fun cancelMeasure() {
@@ -717,7 +725,8 @@ class AppViewModel(
 
     fun installUpdate() {
         val path = _state.value.updateReadyFile ?: return
-        val result = updateManager.install(java.io.File(path))
+        val expected = _state.value.pendingUpdate?.sha256.orEmpty()
+        val result = updateManager.install(java.io.File(path), expected)
         if (result.isFailure) {
             _state.update { it.copy(updateNeedsPermission = true) }
         }

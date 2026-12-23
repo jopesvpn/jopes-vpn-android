@@ -256,10 +256,10 @@ private fun JopesRoot(
                 }
             },
             onRequestMeasure = viewModel::requestMeasure,
-            onConfirmMeasure = viewModel::confirmPendingMeasure,
+            onConfirmMeasure = { viewModel.confirmPendingMeasure(it) },
             onDismissMeasure = viewModel::dismissPendingMeasure,
             onRequestMeasureAll = viewModel::requestMeasureAll,
-            onConfirmMeasureAll = viewModel::confirmMeasureAll,
+            onConfirmMeasureAll = { viewModel.confirmMeasureAll(it) },
             onCancelMeasure = viewModel::cancelMeasure,
             onMeasurePings = viewModel::measurePings,
             onPickFastest = { viewModel.pickFastestServer() },

@@ -126,7 +126,28 @@ class UpdateManager(
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${appContext.packageName}"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-    fun install(file: File): Result<Unit> = runCatching {
+    fun verifySha256(file: File, expected: String): Boolean {
+        if (expected.isBlank()) return true
+        val actual = runCatching {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            digest.digest().joinToString("") { "%02x".format(it) }
+        }.getOrNull() ?: return false
+        return actual == expected.lowercase()
+    }
+
+    fun install(file: File, expectedSha256: String = ""): Result<Unit> = runCatching {
+        if (expectedSha256.isNotBlank() && !verifySha256(file, expectedSha256)) {
+            file.delete()
+            error("Файл обновления повреждён. Скачай заново.")
+        }
         val uri = FileProvider.getUriForFile(appContext, "${appContext.packageName}.updates", file)
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, "application/vnd.android.package-archive")

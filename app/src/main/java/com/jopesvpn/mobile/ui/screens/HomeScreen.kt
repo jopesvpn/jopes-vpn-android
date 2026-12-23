@@ -31,6 +31,9 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Router
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +48,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -113,7 +119,7 @@ fun HomeScreen(
     val activeUnreachable = activeServer != null && activeServer.name in state.pingUnreachable
     val splitModeLabel = when (state.preferences.splitMode.name) {
         "ONLY_SELECTED" -> "Только: ${state.preferences.splitPackages.size}"
-        "EXCLUDE_SELECTED" -> "Кроме: ${state.preferences.splitPackages.size}"
+        "EXCLUDE_SELECTED" -> "Исключено: ${state.preferences.splitPackages.size}"
         else -> "Все"
     }
     val reconnectNeeded = isConnected && (
@@ -148,6 +154,20 @@ fun HomeScreen(
         modifier = modifier
             .fillMaxSize()
             .background(palette.background)
+            .drawBehind {
+                val glow = when {
+                    isConnected -> palette.good.copy(alpha = 0.16f)
+                    phase == VpnPhase.ERROR -> palette.danger.copy(alpha = 0.13f)
+                    else -> palette.brand.copy(alpha = 0.12f)
+                }
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(glow, palette.background.copy(alpha = 0f)),
+                        center = Offset(size.width / 2f, size.height * 0.34f),
+                        radius = size.width * 0.95f,
+                    )
+                )
+            }
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
@@ -260,10 +280,7 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(128.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(palette.surface1)
-                .border(1.dp, palette.border, RoundedCornerShape(16.dp))
-                .padding(14.dp),
+                .padding(vertical = 2.dp),
         ) {
             if (isConnected && activeServer != null) {
                 Column(Modifier.fillMaxSize()) {
@@ -367,18 +384,21 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     ReadinessCell(
+                        icon = Icons.Rounded.Shield,
                         title = "Kill Switch",
                         subtitle = if (vpnState.lockdown) "Lockdown" else if (vpnState.alwaysOn) "Always-on" else "Не настроен",
                         ok = vpnState.lockdown || vpnState.alwaysOn,
                         modifier = Modifier.weight(1f),
                     )
                     ReadinessCell(
+                        icon = Icons.Rounded.Router,
                         title = "Туннель",
                         subtitle = if (state.preferences.lanBypass) "LAN обход" else "Весь трафик",
                         ok = true,
                         modifier = Modifier.weight(1f),
                     )
                     ReadinessCell(
+                        icon = Icons.Rounded.Dns,
                         title = "DNS",
                         subtitle = if (state.preferences.customDns.isBlank()) "Авто" else "Свой",
                         ok = true,
@@ -428,7 +448,7 @@ fun HomeScreen(
         ) {
             QuickAction(
                 icon = { Icon(Icons.Rounded.CallSplit, null, tint = palette.brand, modifier = Modifier.size(18.dp)) },
-                label = "Туннель: $splitModeLabel",
+                label = "Туннель · $splitModeLabel",
                 onClick = onOpenSplitTunnel,
                 modifier = Modifier.weight(1f),
             )
@@ -501,7 +521,7 @@ fun HomeScreen(
                 color = palette.textTertiary,
             )
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(140.dp))
         Spacer(Modifier.navigationBarsPadding())
     }
 }
@@ -585,16 +605,22 @@ private fun TelemetryCell(label: String, value: String, color: Color, modifier: 
 }
 
 @Composable
-private fun ReadinessCell(title: String, subtitle: String, ok: Boolean, modifier: Modifier = Modifier) {
+private fun ReadinessCell(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    ok: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val palette = JopesColors.palette
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(palette.surface2)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.surface1.copy(alpha = 0.72f))
+            .padding(horizontal = 6.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        PulseDot(color = if (ok) palette.good else palette.textTertiary, size = 10.dp, pulsing = false)
+        Icon(icon, null, tint = if (ok) palette.good else palette.warning, modifier = Modifier.size(18.dp))
         Spacer(Modifier.height(6.dp))
         Text(
             text = title,
@@ -605,7 +631,7 @@ private fun ReadinessCell(title: String, subtitle: String, ok: Boolean, modifier
         Text(
             text = subtitle,
             style = MaterialTheme.typography.labelSmall,
-            color = palette.textTertiary,
+            color = palette.textSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

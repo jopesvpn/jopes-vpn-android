@@ -21,12 +21,14 @@ object XrayRunner {
         socksPort: Int,
         adBlock: Boolean = false,
         lanBypass: Boolean = true,
+        geoReady: Boolean = false,
+        ipv6Blocked: Boolean = false,
         block: suspend () -> T,
     ): T? = mutex.withLock {
         val outbound = runCatching {
             Json.parseToJsonElement(outboundJson) as JsonObject
         }.getOrNull() ?: return@withLock null
-        val config = XrayConfig.build(outbound, socksPort, adBlock = adBlock, lanBypass = lanBypass)
+        val config = XrayConfig.build(outbound, socksPort, adBlock = adBlock, lanBypass = lanBypass, geoReady = geoReady, ipv6Blocked = ipv6Blocked)
         core.initEnv(assetPath)
         val ok = runCatching {
             core.start(config)

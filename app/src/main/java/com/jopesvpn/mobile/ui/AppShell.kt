@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -102,10 +103,10 @@ fun AppShell(
     onToggleFavorite: (String) -> Unit,
     onToggleShowIp: () -> Unit,
     onRequestMeasure: (Int) -> Unit,
-    onConfirmMeasure: () -> Unit,
+    onConfirmMeasure: (() -> Unit) -> Unit,
     onDismissMeasure: () -> Unit,
     onRequestMeasureAll: () -> Unit,
-    onConfirmMeasureAll: () -> Unit,
+    onConfirmMeasureAll: (() -> Unit) -> Unit,
     onCancelMeasure: () -> Unit,
     onMeasurePings: () -> Unit,
     onPickFastest: () -> Unit,
@@ -123,7 +124,7 @@ fun AppShell(
     var showSpeed by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = showSplitTunnel) { showSplitTunnel = false }
     BackHandler(enabled = showSpeed) { showSpeed = false }
-    val glass = rememberGlassState(blur = false)
+    val glass = rememberGlassState(blur = true)
     val matte = rememberGlassState(blur = false)
 
     LifecycleResumeEffect(Unit) {
@@ -156,10 +157,11 @@ fun AppShell(
                     state = state,
                     onMeasure = onRequestMeasure,
                     onMeasureAll = onRequestMeasureAll,
-                    onConfirmMeasure = onConfirmMeasure,
+                    onConfirmMeasure = { onConfirmMeasure(onDisconnect) },
                     onDismissMeasure = onDismissMeasure,
-                    onConfirmMeasureAll = onConfirmMeasureAll,
+                    onConfirmMeasureAll = { onConfirmMeasureAll(onDisconnect) },
                     onCancel = onCancelMeasure,
+                    onBack = { showSpeed = false },
                 )
             } else {
                 AnimatedContent(
@@ -229,6 +231,28 @@ fun AppShell(
         }
 
         if (!showSplitTunnel && !showSpeed) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(JopesColors.Background.copy(alpha = 0.92f), JopesColors.Background.copy(alpha = 0f))
+                        )
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(120.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(JopesColors.Background.copy(alpha = 0f), JopesColors.Background.copy(alpha = 0.92f))
+                        )
+                    )
+            )
             BottomNav(
                 selected = tab,
                 onSelect = { tab = it },
