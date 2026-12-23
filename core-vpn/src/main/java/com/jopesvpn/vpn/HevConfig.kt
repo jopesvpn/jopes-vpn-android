@@ -9,7 +9,7 @@ object HevConfig {
         maxSessionCount: Int = 2048,
     ): String = """
         tunnel:
-          mtu: 1420
+          mtu: 1380
           ipv4: 198.18.0.1
           ipv6: 'fdfe:dcba:9876::1'
           icmp: 'off'

@@ -68,6 +68,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.jopesvpn.mobile.BuildConfig
 import com.jopesvpn.mobile.ui.AppUiState
 import com.jopesvpn.mobile.ui.formatBytes
+import com.jopesvpn.mobile.ui.formatMbps
+import com.jopesvpn.mobile.ui.sanitizeError
 import com.jopesvpn.mobile.ui.formatPlanTitle
 import com.jopesvpn.mobile.ui.theme.JopesColors
 import com.jopesvpn.mobile.ui.theme.glass
@@ -81,6 +83,7 @@ import com.jopesvpn.vpn.VpnState
 import com.jopesvpn.vpn.XrayCore
 import com.jopesvpn.subscription.country
 import com.jopesvpn.subscription.protocolLabel
+import com.jopesvpn.subscription.roleBadge
 import kotlinx.coroutines.launch
 
 @Composable
@@ -305,7 +308,7 @@ fun SettingsScreen(
             Divider()
             SettingRow(
                 title = if (copiedDiagnostics) "Диагностика скопирована" else "Скопировать диагностику",
-                subtitle = "Без паролей и IP",
+                subtitle = "Версия, сеть, сервер, настройки и система",
                 trailing = { RowIcon(Icons.Rounded.ContentCopy) },
                 onClick = {
                     val text = buildDiagnostics(state, vpnState, batteryIgnored)
@@ -479,24 +482,51 @@ private fun openUrl(context: Context, url: String) {
 private fun buildDiagnostics(state: AppUiState, vpnState: VpnState, batteryIgnored: Boolean): String {
     val server = state.servers.firstOrNull { it.name == vpnState.serverName }
         ?: state.servers.getOrNull(state.selectedServer)
-    val routing = when (state.preferences.splitMode.name) {
-        "ONLY_SELECTED" -> "ONLY_SELECTED (${state.preferences.splitPackages.size})"
-        "EXCLUDE_SELECTED" -> "EXCLUDE_SELECTED (${state.preferences.splitPackages.size})"
-        else -> "ALL"
+    val prefs = state.preferences
+    val routing = when (prefs.splitMode.name) {
+        "ONLY_SELECTED" -> "Только выбранные (${prefs.splitPackages.size - 1})"
+        "EXCLUDE_SELECTED" -> "Исключено приложений (${prefs.splitPackages.size - 1})"
+        else -> "Все приложения"
     }
     val xrayVersion = runCatching { XrayCore().version }.getOrDefault("")
+    val sub = state.subscription
+    val ping = server?.let { state.pings[it.name] }
+    val unreachable = server != null && server.name in state.pingUnreachable
     return buildString {
-        appendLine("Jopes VPN ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-        appendLine("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+        appendLine("=== Jopes VPN diagnostics ===")
+        appendLine("Версия: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         appendLine("Устройство: ${Build.MANUFACTURER} ${Build.MODEL}")
-        appendLine("VPN: ${vpnState.phase.name}")
-        appendLine("Сервер: ${server?.country() ?: "—"} · ${server?.protocolLabel() ?: "—"}")
-        appendLine("Маршрутизация: $routing")
-        appendLine("DNS: ${state.preferences.customDns.ifBlank { "авто" }}")
-        appendLine("Kill Switch: alwaysOn=${vpnState.alwaysOn} lockdown=${vpnState.lockdown}")
-        appendLine("Батарея: ${if (batteryIgnored) "без ограничений" else "ограничения"} ")
         if (xrayVersion.isNotBlank()) appendLine("Xray: $xrayVersion")
-        appendLine("Последняя ошибка: ${vpnState.error ?: state.error ?: "нет"}")
+        appendLine("")
+        appendLine("--- Подключение ---")
+        appendLine("VPN: ${vpnState.phase.name}${if (vpnState.active) " · активно" else ""}")
+        appendLine("Сервер: ${server?.country() ?: "—"} · ${server?.protocolLabel() ?: "—"} · ${server?.roleBadge() ?: "—"}")
+        appendLine("Пинг: ${when { unreachable -> "таймаут"; ping != null -> "$ping мс"; else -> "—" }}")
+        appendLine("Скорость: ↓ ${formatMbps(vpnState.downMbps)} · ↑ ${formatMbps(vpnState.upMbps)}")
+        appendLine("Трафик сессии: ↓ ${formatBytes(vpnState.downBytes)} · ↑ ${formatBytes(vpnState.upBytes)}")
+        appendLine("Всего серверов: ${state.servers.size}${if (state.skippedNodes > 0) " (пропущено ${state.skippedNodes})" else ""}")
+        appendLine("Последняя ошибка: ${vpnState.error?.let(::sanitizeError) ?: state.error?.let(::sanitizeError) ?: "нет"}")
+        appendLine("")
+        appendLine("--- Настройки ---")
+        appendLine("Маршрутизация: $routing")
+        appendLine("DNS: ${prefs.dnsPreset.title}${if (prefs.customDns.isBlank()) "" else " · ${prefs.customDns}"}")
+        appendLine("AdBlock: ${if (prefs.adBlock) "вкл" else "выкл"}")
+        appendLine("Обход LAN: ${if (prefs.lanBypass) "вкл" else "выкл"}")
+        appendLine("Защита IPv6: ${if (prefs.ipv6Protection) "вкл" else "выкл"}")
+        appendLine("Автоподключение: ${if (prefs.autoConnectOnBoot) "вкл" else "выкл"}")
+        appendLine("Автообновление подписки: ${if (prefs.autoRefresh) "раз в ${prefs.refreshIntervalHours} ч" else "выкл"}")
+        appendLine("Скорость в уведомлении: ${if (prefs.notificationSpeed) "вкл" else "выкл"}")
+        appendLine("Тема: ${prefs.theme.name} · Язык: ${prefs.language.name}")
+        appendLine("")
+        appendLine("--- Система ---")
+        appendLine("Kill Switch: alwaysOn=${vpnState.alwaysOn} lockdown=${vpnState.lockdown}")
+        appendLine("Батарея: ${if (batteryIgnored) "без ограничений" else "ограничения"}")
+        if (sub != null) {
+            appendLine("Подписка: ${sub.status}${if (sub.expiresAt != null) " · до ${com.jopesvpn.mobile.ui.formatExpiry(sub.expiresAt)}" else ""}")
+        } else {
+            appendLine("Подписка: нет данных")
+        }
     }.trim()
 }
 

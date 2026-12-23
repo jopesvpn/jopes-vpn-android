@@ -193,6 +193,10 @@ private fun JopesRoot(
     val vpnState by JopesVpnService.state.collectAsState()
     val context = LocalContext.current
 
+    LaunchedEffect(state.loggedIn) {
+        if (state.loggedIn) viewModel.loadAvatar(context)
+    }
+
     LaunchedEffect(vpnState.active, vpnState.serverName, vpnState.phase) {
         viewModel.markConnected(if (vpnState.phase == VpnPhase.CONNECTED) vpnState.serverName ?: "" else null)
         JopesTileService.requestUpdate(context)

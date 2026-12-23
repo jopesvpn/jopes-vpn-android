@@ -96,6 +96,21 @@ class JopesApi(
         }
     }
 
+    suspend fun avatar(): ByteArray? = withContext(Dispatchers.IO) {
+        val token = sessionStore.token ?: return@withContext null
+        val request = Request.Builder()
+            .url("$root/api/mobile/avatar")
+            .header("X-Mobile-Token", token)
+            .get()
+            .build()
+        runCatching {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) null
+                else response.body?.bytes()?.takeIf { it.isNotEmpty() }
+            }
+        }.getOrNull()
+    }
+
     suspend fun logout() = withContext(Dispatchers.IO) {
         val token = sessionStore.token ?: return@withContext
         val request = Request.Builder()

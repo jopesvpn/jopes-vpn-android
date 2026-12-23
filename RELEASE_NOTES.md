@@ -1,38 +1,35 @@
-# Jopes VPN 0.2.0-beta.3
+# Jopes VPN 0.2.0-beta.4
 
-Версия: `0.2.0-beta.3`
-versionCode: `20003`
+Версия: `0.2.0-beta.4`
+versionCode: `20004`
 Дата: 2026-12-23
 
 ## Изменения
 
-- Возврат ярлыка при обновлении с `0.2.0-beta.1`: старые `activity-alias` с `enabled=false` и перенаправлением на основную иконку, `LauncherRestoreReceiver` на `MY_PACKAGE_REPLACED` и идемпотентный `LauncherRestore.restore` в `JopesApp.onCreate()`, unit-тест логики.
-- Вкладка `BottomNav`: точная геометрия пилюли (`BoxWithConstraints`, `tabWidth * selectedIndex`), стекло `Haze` 24dp, градиентный кант.
-- `HomeScreen`: плитки Kill Switch/Туннель/DNS без «коробки в коробке», одна карточка телеметрии с впаянным спарклайном, полный маск IP, единая карточка сервера, `Туннель · Исключено: N`.
-- Аккаунт: в шапке и в Меню — имя из Telegram и аватар (Coil + fallback-инициал), вместо чипа `PRO/FREE`.
-- Ярлыки серверов: нумерация `#1…#N` для всех нод в группе (`uniqueDisplayName(occurrence, total)`), `Авто`-бейдж вместо двойной оранжевой рамки, ровная звезда, `(i)` в едином стеклянном стиле, правый fade чипов.
-- `SpeedScreen`: `↓ Скачивание` вместо `Результат`, кнопка `←`, номера/роли, `—` при ошибке, честный джиттер (прогрев + RFC-дифф), параллельная отдача 3 потоками 256 КБ, «Отключить VPN и замерить» при активном VPN.
-- `SubscriptionScreen`: вторая CTA — вторичная стеклянная кнопка, ссылка на политику — `https://arzhelper.tech/legal/privacy`.
-- Производительность VPN: MTU 1380, `hev` таймауты/буферы, `domainStrategy AsIs` без AdBlock, `sniffing` только при AdBlock с `geoReady`, `XrayAssets` кэширует `.dat` в `filesDir`, `loglevel warning`, уведомление с throttle 3 с и паузой при выключенном экране, пинг-интервалы 6 с / 30 с.
-- Локализация: RU/EN ресурсы, числа с запятой в RU.
-- CI: `.github/workflows/android.yml`.
-- Debug-only `MockPreviewActivity` для скриншотов состояний (в release отсутствует).
+- Навигация: названия вкладок скрыты, показываются только у активной.
+- Аккаунт: имя и аватар из Telegram (`/api/mobile/avatar` с fallback на `t.me/i/userpic`), вместо чипа `PRO/FREE`.
+- «Скопировать диагностику»: расширенный отчёт для поддержки (версия, Android, устройство, Xray, VPN, сервер, пинг, скорость, трафик, ошибка, настройки, Kill Switch, батарея, подписка) без IP, токенов и ключей.
+- VPN: MTU 1380 синхронизирован с `hev`, `hev` таймауты, IPv6-маршрут согласован с `hev` (`fdfe:dcba:9876::1`), `domainStrategy AsIs` без AdBlock, `loglevel warning`, троттлинг уведомления.
+- Спидтест: прогревочный ping-запрос, честный джиттер, параллельная отдача 3 потоками.
+- Политика конфиденциальности: `https://arzhelper.tech/legal/privacy`.
 
 ## APK
 
 | Файл | ABI | Размер | SHA-256 |
 |---|---|---:|---|
-| `app-arm64-v8a-release.apk` | `arm64-v8a` | 45 067 523 Б | `8ac41da09fa24b6878b08b5a235d365e632b448866cd27d76180478c2002cfcb` |
-| `app-armeabi-v7a-release.apk` | `armeabi-v7a` | 44 248 331 Б | `b33f0031595efb6d7c00a6d3a591ba7e55625d425a08282dc1e170c2879702a5` |
-| `app-universal-release.apk` | `arm64-v8a`, `armeabi-v7a` | 151 118 822 Б | `90aa4fac6217968fbec45ca60ad19043e1c8e34885339ddfb19169f03dce3606` |
-
-Для установки на arm64-устройства использовать `app-arm64-v8a-release.apk`.
+| `app-arm64-v8a-release.apk` | `arm64-v8a` | 45 067 527 Б | `eac4436ebac98a9a034686b77216a457f93077d96a7316f49c6a0f776d8d234f` |
+| `app-armeabi-v7a-release.apk` | `armeabi-v7a` | 44 248 335 Б | `eb52d73c47fc04028cb087e90f1ff91b158554ee7d398bb0bff4c8016789500b` |
+| `app-universal-release.apk` | `arm64-v8a`, `armeabi-v7a` | 151 118 826 Б | `4e5df645133bb45b8617821d01abd2ceabdf50ccc0696ea825b15df4e2ad607d` |
 
 Подпись: `CN=Jopes VPN, O=Jopes VPN, C=RU`
 SHA-256 сертификата: `0273ddfc883a35f5e2183e65f540d06528f2df43c501a799cf2b4683e96dc204`
 
+## Серверная часть (панель Remnawave)
+
+- Отключены нестабильные/дублирующие хосты: `⚡ Быстрый` (SE/RU), `Hysteria` (SE), `Hysteria 2` (SE/RU), `Мост в Швецию` (RU). Рабочие хосты `VLESS Reality`, `XHTTP Reality`, `XHTTP TLS`, `Trojan`, `Shadowsocks` помечены тегом `JOPES_APP`.
+- Правило `Jopes VPN — приложение` теперь отдаёт только `JOPES_APP` (`includeHostsByTags`), правило `Happ/INCY/RenoarX` — все остальные (`excludeHostsByTags: JOPES_APP`).
+- Бэкап состояния панели до правок: `/root/panel-backup-20261223/all.json` на swe1.
+
 ## Примечания
 
-- Проверено автоматически: unit-тесты (13 + 5 + 13), lintDebug/lintRelease 0 ошибок, сборка APK, валидация Xray JSON, скриншоты состояний на эмуляторе x86_64 (mock state).
-- Не проверено на реальном ARM-устройстве: живое подключение по 5 протоколам и обоим серверам, полоса/лаги на LTE, обновление поверх beta.1/beta.2.
-- Тег релиза: `android-20003-0.2.0-beta.3`.
+- Тег релиза: `android-20004-0.2.0-beta.4`.

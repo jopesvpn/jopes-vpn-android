@@ -9,6 +9,7 @@ import com.jopesvpn.network.AppSettingsStore
 import com.jopesvpn.network.ConnectionStore
 import com.jopesvpn.network.DeviceIdentity
 import com.jopesvpn.network.JopesApi
+import java.io.File
 import com.jopesvpn.network.MobileWire
 import com.jopesvpn.network.ServerSpeedTester
 import com.jopesvpn.network.SessionStore
@@ -126,6 +127,7 @@ class AppViewModel(
             telegramId = sessionStore.telegramId,
             username = sessionStore.username,
             displayName = sessionStore.displayName,
+            avatarUrl = avatarUrlFor(sessionStore.username),
         )
     )
     val state: StateFlow<AppUiState> = _state.asStateFlow()
@@ -159,6 +161,7 @@ class AppViewModel(
                         telegramId = sessionStore.telegramId,
                         username = sessionStore.username,
                         displayName = sessionStore.displayName,
+                        avatarUrl = avatarUrlFor(sessionStore.username),
                     )
                 }
                 refresh(initial = true)
@@ -372,6 +375,25 @@ class AppViewModel(
 
     fun markConnected(serverName: String?) {
         _state.update { it.copy(connectedServer = serverName) }
+    }
+
+    fun loadAvatar(context: android.content.Context) {
+        val app = context.applicationContext
+        viewModelScope.launch {
+            val bytes = api.avatar()
+            if (bytes != null) {
+                val file = File(app.cacheDir, "avatar.jpg")
+                runCatching {
+                    file.writeBytes(bytes)
+                    _state.update { it.copy(avatarUrl = "file://${file.absolutePath}") }
+                }
+            }
+        }
+    }
+
+    private fun avatarUrlFor(username: String?): String? {
+        val clean = username?.trim()?.removePrefix("@")?.takeIf { it.isNotEmpty() } ?: return null
+        return "https://t.me/i/userpic/320/$clean.jpg"
     }
 
     fun setShowIp(enabled: Boolean) {
