@@ -2,7 +2,6 @@ package com.jopesvpn.mobile.ui.components
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -72,7 +71,7 @@ fun BottomNav(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 28.dp, vertical = 10.dp),
+            .padding(horizontal = 10.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(
@@ -81,14 +80,14 @@ fun BottomNav(
                 .shadow(18.dp, RoundedCornerShape(30.dp), clip = false, ambientColor = Color.Black, spotColor = Color.Black)
                 .glass(glass, RoundedCornerShape(30.dp), blurRadius = 26.dp)
                 .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(30.dp))
-                .padding(horizontal = 6.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+                .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AppTab.entries.forEach { tab ->
                 NavItem(
                     tab = tab,
                     selected = tab == selected,
+                    modifier = Modifier.weight(1f),
                     onClick = {
                         if (tab != selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSelect(tab)
@@ -100,7 +99,7 @@ fun BottomNav(
 }
 
 @Composable
-private fun NavItem(tab: AppTab, selected: Boolean, onClick: () -> Unit) {
+private fun NavItem(tab: AppTab, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val scope = rememberCoroutineScope()
     val scale = remember { Animatable(1f) }
     val background by animateColorAsState(
@@ -115,7 +114,7 @@ private fun NavItem(tab: AppTab, selected: Boolean, onClick: () -> Unit) {
     )
     val shape = RoundedCornerShape(24.dp)
     Row(
-        modifier = Modifier
+        modifier = modifier
             .height(46.dp)
             .graphicsLayer {
                 scaleX = scale.value
@@ -134,10 +133,7 @@ private fun NavItem(tab: AppTab, selected: Boolean, onClick: () -> Unit) {
                     onClick()
                 },
             )
-            .animateContentSize(
-                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-            )
-            .padding(horizontal = if (selected) 14.dp else 14.dp),
+            .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -145,7 +141,7 @@ private fun NavItem(tab: AppTab, selected: Boolean, onClick: () -> Unit) {
             imageVector = tab.icon,
             contentDescription = tab.title,
             tint = iconTint,
-            modifier = Modifier.size(21.dp),
+            modifier = Modifier.size(20.dp),
         )
         AnimatedContent(
             targetState = selected,
@@ -156,11 +152,11 @@ private fun NavItem(tab: AppTab, selected: Boolean, onClick: () -> Unit) {
             label = "navLabel",
         ) { active ->
             if (active) {
-                Box(Modifier.padding(start = 6.dp)) {
+                Box(Modifier.padding(start = 4.dp)) {
                     Text(
                         text = tab.title,
                         color = JopesColors.AccentInk,
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                     )

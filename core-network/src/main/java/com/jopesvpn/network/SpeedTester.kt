@@ -150,6 +150,7 @@ class SpeedTester(
         var windowBytes = 0L
         var best = 0.0
         val chunk = ByteArray(CHUNK_BYTES)
+        var index = 0
         while (true) {
             coroutineContext.ensureActive()
             val request = Request.Builder()
@@ -161,9 +162,9 @@ class SpeedTester(
                 response.body?.bytes()
             }
             val now = System.nanoTime()
-            val sent = CHUNK_BYTES.toLong()
-            total += sent
-            windowBytes += sent
+            total += CHUNK_BYTES.toLong()
+            windowBytes += CHUNK_BYTES.toLong()
+            index += 1
             val phaseElapsed = (now - started) / 1_000_000_000.0
             val windowElapsed = (now - windowStart) / 1_000_000_000.0
             if (windowElapsed >= SAMPLE_SECONDS) {
@@ -181,12 +182,22 @@ class SpeedTester(
                     )
                 )
             }
-            if (phaseElapsed >= uploadSeconds) break
+            if (phaseElapsed >= uploadSeconds || index >= MAX_UPLOAD_CHUNKS) break
         }
         val elapsed = (System.nanoTime() - started) / 1_000_000_000.0
-        if (elapsed < MIN_ELAPSED) return 0.0
+        if (total <= 0L || elapsed <= 0.0) return 0.0
         val overall = naiveMbps(total, elapsed)
-        return (if (best > 0) best else overall).coerceAtLeast(0.0)
+        val measured = if (best > 0) best else overall
+        onProgress(
+            SpeedProgress(
+                phase = SpeedPhase.Upload,
+                fraction = 1f,
+                pingMs = ping,
+                downloadMbps = download,
+                uploadMbps = measured,
+            )
+        )
+        return measured.coerceAtLeast(0.0)
     }
 
     private fun bitsPerSecond(bytes: Long, seconds: Double): Double {
@@ -205,6 +216,7 @@ class SpeedTester(
         const val UPLOAD_SECONDS = 6.0
         const val SAMPLE_SECONDS = 0.25
         const val MIN_ELAPSED = 0.05
+        const val MAX_UPLOAD_CHUNKS = 64
         val OCTET = "application/octet-stream".toMediaType()
     }
 }
