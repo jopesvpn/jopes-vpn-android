@@ -8,6 +8,7 @@ import com.jopesvpn.network.DeviceIdentity
 import com.jopesvpn.network.JopesApi
 import com.jopesvpn.network.SessionStore
 import com.jopesvpn.network.ServerSpeedTester
+import com.jopesvpn.network.SubscriptionCache
 import com.jopesvpn.network.UpdateManager
 import com.jopesvpn.subscription.SubscriptionParser
 import okhttp3.OkHttpClient
@@ -20,6 +21,7 @@ class AppContainer(context: Context) {
     val settingsStore: AppSettingsStore by lazy { AppSettingsStore(appContext) }
     val deviceIdentity: DeviceIdentity by lazy { DeviceIdentity(appContext) }
     val connectionStore: ConnectionStore by lazy { ConnectionStore(appContext) }
+    val subscriptionCache: SubscriptionCache by lazy { SubscriptionCache(appContext) }
 
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)

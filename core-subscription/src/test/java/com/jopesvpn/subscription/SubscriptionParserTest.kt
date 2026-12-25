@@ -81,4 +81,14 @@ class SubscriptionParserTest {
         assertEquals(2, result.profiles.size)
         assertEquals(2, result.skipped)
     }
+
+    @Test
+    fun parsesBase64EncodedXrayJson() {
+        val json = """{"outbounds":[{"protocol":"vless","tag":"Sweden","settings":{"vnext":[{"address":"203.0.113.10","port":2443,"users":[{"id":"11111111-2222-3333-4444-555555555555","encryption":"none"}]}]},"streamSettings":{"network":"tcp","security":"reality"}}]}"""
+        val payload = Base64.getEncoder().encodeToString(json.toByteArray())
+        val servers = parser.parse(payload)
+        assertEquals(1, servers.size)
+        assertEquals("vless", servers.single().protocol)
+        assertEquals("Sweden", servers.single().name)
+    }
 }

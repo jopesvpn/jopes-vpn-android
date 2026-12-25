@@ -92,6 +92,7 @@ fun ServersScreen(
     val palette = JopesColors.palette
     val haptic = LocalHapticFeedback.current
     var query by rememberSaveable { mutableStateOf("") }
+    var activeFilter by rememberSaveable { mutableStateOf(baseFilters.first()) }
     var collapsed by remember { mutableStateOf<Set<String>?>(null) }
     var infoVisible by remember { mutableStateOf(false) }
     val favorites = state.preferences.favorites
@@ -115,10 +116,17 @@ fun ServersScreen(
         state.servers.map { if (it.isBridge()) "Мосты" else it.country() }.distinct()
     }
     val collapsedKeys = collapsed ?: groupKeys.toSet()
-    val filtered = remember(state.servers, query, state.pings, state.pingUnreachable, favorites) {
+    val filtered = remember(state.servers, query, state.pings, state.pingUnreachable, favorites, activeFilter) {
         val searched = ServerFilter(state.servers).search(query)
         val pool = searched.mapNotNull { server ->
             indexed.firstOrNull { it.second == server }?.let { it.first to server }
+        }.filter { (_, server) ->
+            when (activeFilter) {
+                "Избранные" -> server.id in favorites
+                "Быстрые" -> isGreenPing(state.pings[server.name]) && server.name !in state.pingUnreachable
+                "Мосты" -> server.isBridge()
+                else -> true
+            }
         }
         val selected = pool
         selected.sortedWith(
@@ -205,6 +213,21 @@ fun ServersScreen(
         Spacer(Modifier.height(12.dp))
         SearchField(value = query, onValueChange = { query = it })
         Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            baseFilters.forEach { label ->
+                FilterChip(
+                    label = label,
+                    selected = activeFilter == label,
+                    onClick = { activeFilter = label },
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
 
         val error = state.error
         when {
@@ -215,6 +238,11 @@ fun ServersScreen(
                 contentPadding = PaddingValues(bottom = 104.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (error != null) {
+                    item(key = "stale-error") {
+                        StaleSubscriptionBanner(error = error, refreshing = state.refreshing, onRetry = onRefresh)
+                    }
+                }
                 item(key = "auto") {
                     AutoSelectCard(
                         fastestIndex = fastestIndex,
@@ -273,6 +301,37 @@ fun ServersScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun StaleSubscriptionBanner(error: String, refreshing: Boolean, onRetry: () -> Unit) {
+    val palette = JopesColors.palette
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.warning.copy(alpha = 0.14f))
+            .border(1.dp, palette.warning.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = error,
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.textPrimary,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = if (refreshing) "…" else "Повторить",
+            style = MaterialTheme.typography.labelMedium,
+            color = palette.brand,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(enabled = !refreshing, onClick = onRetry)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        )
     }
 }
 

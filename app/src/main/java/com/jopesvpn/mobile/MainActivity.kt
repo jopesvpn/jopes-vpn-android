@@ -305,6 +305,7 @@ private fun viewModelFactory(): ViewModelProvider.Factory {
                     app.container.deviceIdentity,
                     app.container.updateManager,
                     app.container.connectionStore,
+                    app.container.subscriptionCache,
                 ) as T
         }
     }

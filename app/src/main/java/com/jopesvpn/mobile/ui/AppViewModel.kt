@@ -13,6 +13,7 @@ import java.io.File
 import com.jopesvpn.network.MobileWire
 import com.jopesvpn.network.ServerSpeedTester
 import com.jopesvpn.network.SessionStore
+import com.jopesvpn.network.SubscriptionCache
 import com.jopesvpn.network.SpeedPhase
 import com.jopesvpn.network.SplitTunnelMode
 import com.jopesvpn.network.PendingUpdate
@@ -119,16 +120,24 @@ class AppViewModel(
     private val deviceIdentity: DeviceIdentity,
     private val updateManager: UpdateManager,
     private val connectionStore: ConnectionStore,
+    private val subscriptionCache: SubscriptionCache,
 ) : ViewModel() {
     private val _state = MutableStateFlow(
-        AppUiState(
-            loggedIn = sessionStore.token != null,
-            preferences = settingsStore.preferences.value,
-            telegramId = sessionStore.telegramId,
-            username = sessionStore.username,
-            displayName = sessionStore.displayName,
-            avatarUrl = avatarUrlFor(sessionStore.username),
-        )
+        run {
+            val cached = if (sessionStore.token != null) subscriptionCache.load() else null
+            val parsed = cached?.let { runCatching { parser.parseDetailed(it.payload) }.getOrNull() }
+            AppUiState(
+                loggedIn = sessionStore.token != null,
+                subscription = cached?.subscription,
+                servers = parsed?.profiles.orEmpty(),
+                skippedNodes = parsed?.skipped ?: 0,
+                preferences = settingsStore.preferences.value,
+                telegramId = sessionStore.telegramId,
+                username = sessionStore.username,
+                displayName = sessionStore.displayName,
+                avatarUrl = avatarUrlFor(sessionStore.username),
+            )
+        }
     )
     val state: StateFlow<AppUiState> = _state.asStateFlow()
 
@@ -199,6 +208,7 @@ class AppViewModel(
                 val parsed = parser.parseDetailed(response.body)
                 val servers = parsed.profiles
                 val plans = runCatching { api.plans() }.getOrNull()
+                subscriptionCache.save(subscription, response.body)
                 settingsStore.setLastSubscriptionUpdatedAt(System.currentTimeMillis())
                 response.updateInterval?.let { hours ->
                     if (hours in 1..24) settingsStore.setRefreshInterval(hours)
@@ -214,7 +224,10 @@ class AppViewModel(
                         plans = plans?.plans ?: it.plans,
                         botUrl = plans?.botUrl ?: subscription.botUrl ?: it.botUrl,
                         preferences = settingsStore.preferences.value,
-                        selectedServer = it.selectedServer.coerceIn(0, servers.lastIndex),
+                        selectedServer = run {
+                            val preferred = servers.indexOfFirst { server -> server.id == settingsStore.preferences.value.lastGoodServerId }
+                            if (preferred >= 0) preferred else it.selectedServer.coerceIn(0, servers.lastIndex)
+                        },
                         pingSamples = it.pingSamples.filterKeys { name -> servers.any { server -> server.name == name } },
                         pingUnreachable = it.pingUnreachable.filterTo(mutableSetOf()) { name -> servers.any { server -> server.name == name } },
                     )
@@ -256,18 +269,18 @@ class AppViewModel(
 
     private suspend fun <T> retryIo(block: suspend () -> T): T {
         var last: Throwable? = null
-        repeat(3) { attempt ->
+        repeat(4) { attempt ->
             try {
                 return block()
             } catch (cancel: kotlinx.coroutines.CancellationException) {
                 throw cancel
             } catch (error: ApiException) {
-                if (error.status in 400..499) throw error
+                if (error.status in 400..499 && error.status != 408 && error.status != 429) throw error
                 last = error
             } catch (error: Exception) {
                 last = error
             }
-            if (attempt < 2) kotlinx.coroutines.delay(700L * (attempt + 1))
+            if (attempt < 3) kotlinx.coroutines.delay(600L * (attempt + 1) + (attempt * 250L))
         }
         throw last ?: IllegalStateException("network")
     }
@@ -393,6 +406,11 @@ class AppViewModel(
 
     fun markConnected(serverName: String?) {
         _state.update { it.copy(connectedServer = serverName) }
+        if (!serverName.isNullOrBlank()) {
+            val server = _state.value.servers.firstOrNull { it.name == serverName }
+            if (server != null) settingsStore.setLastGoodServer(server.id, server.name)
+            settingsStore.setLastConnectedAt(System.currentTimeMillis())
+        }
     }
 
     fun loadAvatar(context: android.content.Context) {
@@ -774,6 +792,7 @@ class AppViewModel(
             runCatching { api.logout() }
             sessionStore.clear()
             connectionStore.clear()
+            subscriptionCache.clear()
             _state.value = AppUiState(
                 loggedIn = false,
                 preferences = settingsStore.preferences.value,
@@ -795,6 +814,7 @@ class AppViewModel(
         403 -> "Ключ уже использован или устарел. Получи новый в боте."
         404 -> "Аккаунт не найден. Напиши в бота, чтобы получить доступ."
         400 -> error.message.orEmpty()
+        502, 503, 504 -> "Сервер подписки временно не отвечает. Сохранённые серверы остались, попробуй обновить ещё раз."
         else -> error.message?.takeIf { it.isNotBlank() } ?: "Сервис временно недоступен. Попробуй позже."
     }
 }

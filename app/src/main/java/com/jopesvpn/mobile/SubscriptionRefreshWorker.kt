@@ -23,6 +23,7 @@ class SubscriptionRefreshWorker(
             val url = sub.url ?: return@runCatching Result.success()
             val response = container.api.fetchSubscription(url, container.deviceIdentity.remnawaveHeaders())
             container.subscriptionParser.parseDetailed(response.body)
+            container.subscriptionCache.save(sub, response.body)
             container.settingsStore.setLastSubscriptionUpdatedAt(System.currentTimeMillis())
             response.updateInterval?.let { hours ->
                 if (hours in 1..24) container.settingsStore.setRefreshInterval(hours)

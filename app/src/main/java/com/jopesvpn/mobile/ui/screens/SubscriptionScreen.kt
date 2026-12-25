@@ -259,7 +259,38 @@ fun SubscriptionScreen(
         val error = state.error
         if (error != null) {
             Spacer(Modifier.height(10.dp))
-            Text(text = error, style = MaterialTheme.typography.bodySmall, color = palette.danger)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.danger.copy(alpha = 0.12f))
+                    .border(1.dp, palette.danger.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                Text(text = error, style = MaterialTheme.typography.bodySmall, color = palette.danger)
+                if (sub != null && state.servers.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Сохранённые серверы остались — можно подключаться.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textSecondary,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                SecondaryButton(
+                    icon = {
+                        if (state.refreshing) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = palette.brand)
+                        } else {
+                            Icon(Icons.Rounded.Refresh, null, tint = palette.brand, modifier = Modifier.size(16.dp))
+                        }
+                    },
+                    text = if (state.refreshing) "Обновление…" else "Повторить",
+                    enabled = !state.refreshing,
+                    onClick = onRefresh,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
         Spacer(Modifier.height(124.dp))
     }

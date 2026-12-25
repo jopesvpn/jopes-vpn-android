@@ -62,6 +62,9 @@ data class AppPreferences(
     val showIp: Boolean = false,
     val pingIntervalMs: Long = 2500L,
     val speedMode: String = "fast",
+    val lastGoodServerId: String = "",
+    val lastGoodServerName: String = "",
+    val lastConnectedAt: Long = 0L,
 )
 
 class AppSettingsStore(context: Context) {
@@ -175,6 +178,16 @@ class AppSettingsStore(context: Context) {
         update { it.copy(lastSessionSeconds = seconds, lastServerName = serverName) }
     }
 
+    fun setLastGoodServer(id: String, name: String) {
+        prefs.edit().putString(KEY_LAST_GOOD_ID, id).putString(KEY_LAST_GOOD_NAME, name).apply()
+        update { it.copy(lastGoodServerId = id, lastGoodServerName = name) }
+    }
+
+    fun setLastConnectedAt(millis: Long) {
+        prefs.edit().putLong(KEY_LAST_CONNECTED_AT, millis).apply()
+        update { it.copy(lastConnectedAt = millis) }
+    }
+
     private fun read(): AppPreferences = AppPreferences(
         splitMode = prefs.getString(KEY_SPLIT_MODE, null)
             ?.let { runCatching { SplitTunnelMode.valueOf(it) }.getOrNull() }
@@ -207,6 +220,9 @@ class AppSettingsStore(context: Context) {
         showIp = prefs.getBoolean(KEY_SHOW_IP, false),
         pingIntervalMs = prefs.getLong(KEY_PING_INTERVAL, 2500L),
         speedMode = prefs.getString(KEY_SPEED_MODE, "fast") ?: "fast",
+        lastGoodServerId = prefs.getString(KEY_LAST_GOOD_ID, "").orEmpty(),
+        lastGoodServerName = prefs.getString(KEY_LAST_GOOD_NAME, "").orEmpty(),
+        lastConnectedAt = prefs.getLong(KEY_LAST_CONNECTED_AT, 0L),
     )
 
     private companion object {
@@ -231,5 +247,8 @@ class AppSettingsStore(context: Context) {
         const val KEY_SHOW_IP = "show_ip"
         const val KEY_PING_INTERVAL = "ping_interval"
         const val KEY_SPEED_MODE = "speed_mode"
+        const val KEY_LAST_GOOD_ID = "last_good_server_id"
+        const val KEY_LAST_GOOD_NAME = "last_good_server_name"
+        const val KEY_LAST_CONNECTED_AT = "last_connected_at"
     }
 }

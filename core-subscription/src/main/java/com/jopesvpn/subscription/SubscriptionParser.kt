@@ -35,6 +35,12 @@ class SubscriptionParser {
             return SubscriptionParseResult(profiles, 0)
         }
         val decoded = decodeBase64(trimmed) ?: trimmed
+        val decodedTrimmed = decoded.trim()
+        if (decodedTrimmed.startsWith("[") || decodedTrimmed.startsWith("{")) {
+            val profiles = parseXrayJson(decodedTrimmed)
+            if (profiles.isEmpty()) throw SubscriptionException("В подписке нет серверов.")
+            return SubscriptionParseResult(profiles, 0)
+        }
         val profiles = mutableListOf<ServerProfile>()
         var skipped = 0
         decoded.lineSequence()
@@ -56,7 +62,7 @@ class SubscriptionParser {
                 .recoverCatching { Base64.getDecoder().decode(compact) }
                 .getOrThrow()
             val text = String(bytes, Charsets.UTF_8)
-            text.takeIf { it.contains("://") }
+            text.takeIf { it.contains("://") || it.trimStart().startsWith("{") || it.trimStart().startsWith("[") }
         }.getOrNull()
     }
 
